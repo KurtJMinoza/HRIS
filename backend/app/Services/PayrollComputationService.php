@@ -17,6 +17,7 @@ use App\Models\Policy;
 use App\Models\User;
 use App\Models\WorkingSchedule;
 use App\Support\EmployeeScheduleResolver;
+use App\Support\PayslipGovernmentDeductionBuckets;
 use App\Contracts\PayrollBulkComputation;
 use App\Contracts\PayrollDayComputation;
 use Carbon\Carbon;
@@ -5730,7 +5731,13 @@ class PayrollComputationService implements PayrollBulkComputation
             $uid = (int) $deduction->user_id;
             $bucket = $deductionsByUser[$uid] ?? ['government' => 0.0, 'automated' => 0.0, 'total' => 0.0];
             $name = strtolower(trim((string) ($deduction->deductionType?->name ?? '')));
-            $isGovernment = str_contains($name, 'sss') || str_contains($name, 'philhealth') || str_contains($name, 'pag-ibig') || str_contains($name, 'withholding');
+            $deductionType = strtolower(trim((string) ($deduction->deductionType?->type ?? '')));
+            $isGovernment = $deductionType === 'government'
+                || (
+                    ! PayslipGovernmentDeductionBuckets::textLooksLikeLoan($name)
+                    && ! str_contains($name, 'loan')
+                    && (str_contains($name, 'sss') || str_contains($name, 'philhealth') || str_contains($name, 'pag-ibig') || str_contains($name, 'withholding'))
+                );
             $amount = (float) ($deduction->amount ?? 0);
             if ($isGovernment) {
                 $bucket['government'] += $amount;

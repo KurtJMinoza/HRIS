@@ -56,6 +56,37 @@ class PayslipFrozenLineMetricsTest extends TestCase
         $this->assertContains('government_deduction', $metrics['categories']);
     }
 
+    public function test_sss_loan_is_categorized_as_loan_not_government_deduction(): void
+    {
+        $service = $this->payslipServiceWithoutConstructor();
+        $payslip = new Payslip;
+        $payslip->forceFill([
+            'status' => Payslip::STATUS_FINALIZED,
+            'gross_pay' => 5000,
+            'total_deductions' => 575,
+            'net_pay' => 4425,
+            'snapshot' => [
+                'summary' => [
+                    'payslip_deduction_lines' => [
+                        ['key' => 'government:SSS', 'label' => 'SSS (employee)', 'amount' => 75],
+                    ],
+                    'payslip_custom_deduction_lines' => [
+                        ['key' => 'pay_component:9', 'label' => 'SSS Loan', 'amount' => 500],
+                    ],
+                ],
+            ],
+        ]);
+
+        $metrics = $service->frozenPayslipLineMetrics($payslip);
+
+        $this->assertSame(500.0, $metrics['category_totals']['loan'] ?? 0.0);
+        $this->assertSame(500.0, $metrics['other_deductions']);
+        $this->assertNotSame(575.0, $metrics['category_totals']['government_deduction'] ?? 0.0);
+        $this->assertSame(75.0, $metrics['category_totals']['government_deduction'] ?? 0.0);
+        $this->assertContains('loan', $metrics['categories']);
+        $this->assertContains('government_deduction', $metrics['categories']);
+    }
+
     public function test_finalized_sync_does_not_rewrite_snapshot(): void
     {
         $service = $this->payslipServiceWithoutConstructor();

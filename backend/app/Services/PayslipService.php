@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Contracts\PayrollBulkComputation;
 use App\Enums\EmploymentStatus;
 use App\Models\Company;
+use App\Models\DeductionScheduleSetting;
 use App\Models\EmployeeGovernmentIdDocument;
 use App\Models\ExecomEmployeeProfile;
 use App\Models\ExecomPayrollSetting;
@@ -19,6 +20,7 @@ use App\Models\RefundRequest;
 use App\Models\ThirteenthMonthSetting;
 use App\Models\User;
 use App\Support\BulkPayrollDraftContext;
+use App\Support\PayslipGovernmentDeductionBuckets;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -3459,8 +3461,14 @@ class PayslipService
             return 'other_earning';
         }
 
-        if (str_contains($haystack, 'sss') || str_contains($haystack, 'philhealth') || str_contains($haystack, 'pag-ibig')
-            || str_contains($haystack, 'pagibig') || str_contains($haystack, 'withholding') || str_contains($haystack, 'wht')) {
+        if (PayslipGovernmentDeductionBuckets::isNonStatutoryEmployeeDeductionLine($line)) {
+            if (str_contains($haystack, 'loan')) {
+                return 'loan';
+            }
+            if (str_contains($haystack, 'cash advance') || str_contains($haystack, 'cash_advance')) {
+                return 'cash_advance';
+            }
+        } elseif (PayslipGovernmentDeductionBuckets::isStatutoryGovernmentDeductionLine($line)) {
             return 'government_deduction';
         }
         if (str_contains($haystack, 'loan')) {
@@ -3914,6 +3922,27 @@ class PayslipService
     private function lineMatchesGovernmentType(string $key, string $label, string $type): bool
     {
         $type = strtolower($type);
+        $key = strtolower($key);
+        $label = strtolower($label);
+        $haystack = $key.' '.$label;
+
+        if (PayslipGovernmentDeductionBuckets::textLooksLikeLoan($haystack)) {
+            return false;
+        }
+
+        $govKey = match ($type) {
+            'sss' => DeductionScheduleSetting::GOV_SSS,
+            'philhealth' => DeductionScheduleSetting::GOV_PHILHEALTH,
+            'pagibig', 'pag-ibig' => DeductionScheduleSetting::GOV_PAGIBIG,
+            default => null,
+        };
+        if ($govKey !== null && $key === strtolower($govKey)) {
+            return true;
+        }
+
+        if (str_starts_with($key, 'pay_component:') || str_starts_with($key, 'deduction:')) {
+            return false;
+        }
 
         return str_contains($key, $type) || str_contains($label, $type);
     }

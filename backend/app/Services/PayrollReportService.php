@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Company;
+use App\Support\PayslipGovernmentDeductionBuckets;
 use App\Models\PayrollBatchRun;
 use App\Models\Payslip;
 use App\Models\RefundRequest;
@@ -1320,21 +1321,7 @@ class PayrollReportService
      */
     private function deductionBucket(array $line): string
     {
-        $text = $this->lineSearchText($line);
-        if (str_contains($text, 'philhealth') || str_contains($text, 'phil health')) {
-            return 'philhealth';
-        }
-        if (str_contains($text, 'pag-ibig') || str_contains($text, 'pagibig')) {
-            return 'pagibig';
-        }
-        if (str_contains($text, 'withholding') || str_contains($text, 'wht')) {
-            return 'withholding_tax';
-        }
-        if (preg_match('/\bsss\b/', $text)) {
-            return 'sss';
-        }
-
-        return 'other_deductions';
+        return PayslipGovernmentDeductionBuckets::payrollReportBucket($line) ?? 'other_deductions';
     }
 
     /**

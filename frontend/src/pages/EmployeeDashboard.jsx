@@ -1359,6 +1359,7 @@ export default function EmployeeDashboard() {
       present: summary?.present_count ?? 0,
       absent: absentCounts?.absent ?? summary?.absent_count ?? 0,
       late: summary?.late_count ?? 0,
+      halfday: summary?.halfday_count ?? 0,
       undertime: summary?.undertime_count ?? 0,
       scheduledDays,
       restDaysWorked,
@@ -1579,6 +1580,9 @@ export default function EmployeeDashboard() {
     [calendarYear, calendarMonth],
   )
   const attendanceEfficiencyPct = clampPercent(monthAttendanceMetrics.efficiency)
+  const attendanceDetailsEfficiencyPct = attendanceSummaryBaseDays > 0
+    ? clampPercent(((monthAttendanceMetrics.presentDays + monthAttendanceMetrics.lateDays + monthAttendanceMetrics.halfday * 0.5) / attendanceSummaryBaseDays) * 100)
+    : 0
   const attendanceEfficiencyCircumference = 2 * Math.PI * 104
   const kpiPerformancePct = hasPerformanceSnapshotAverage ? clampPercent(performanceSnapshotAveragePercentage) : 0
   const latestEvaluationPercentage = latestCompletedEvaluation?.percentage ?? evaluationModuleWidget?.latest_percentage
@@ -3492,18 +3496,18 @@ export default function EmployeeDashboard() {
                   <div className="flex flex-col items-end">
                     <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Efficiency</span>
                     <span className="text-2xl font-bold tabular-nums text-foreground">
-                      {Number(monthAttendanceMetrics.efficiency).toFixed(2)}%
+                      {attendanceDetailsEfficiencyPct.toFixed(2)}%
                     </span>
                   </div>
-                  <span className={cn('inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold', efficiencyBadgeClass(monthAttendanceMetrics.efficiency))}>
-                    {efficiencyLabel(monthAttendanceMetrics.efficiency)}
+                  <span className={cn('inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold', efficiencyBadgeClass(attendanceDetailsEfficiencyPct))}>
+                    {efficiencyLabel(attendanceDetailsEfficiencyPct)}
                   </span>
                 </div>
               </div>
 
               {(() => {
                 const expDays = attendanceSummaryBaseDays
-                const pdDays = monthAttendanceMetrics.presentDays + monthAttendanceMetrics.lateDays
+                const pdDays = monthAttendanceMetrics.presentDays + monthAttendanceMetrics.lateDays + monthAttendanceMetrics.halfday * 0.5
                 const lostDays = expDays - pdDays
                 const expHrs = Number(monthAttendanceMetrics.expectedScheduledHours)
                 const piHrs = Number(monthAttendanceMetrics.payrollImpactHours)
@@ -3539,6 +3543,7 @@ export default function EmployeeDashboard() {
                       { label: 'Present days', value: monthAttendanceMetrics.presentDays, color: '#22c55e' },
                       { label: 'Absent days', value: monthAttendanceMetrics.absentDays, color: '#ef4444' },
                       { label: 'Late days', value: monthAttendanceMetrics.lateDays, color: '#f97316' },
+                      { label: 'Half days', value: monthAttendanceMetrics.halfday, color: '#a855f7' },
                       { label: 'Undertime days', value: monthAttendanceMetrics.undertimeDays, color: '#eab308' },
                       { label: 'Rest days', value: monthAttendanceMetrics.restDays, color: '#94a3b8' },
                       { label: 'Rest days worked', value: monthAttendanceMetrics.restDaysWorked, color: '#6366f1' },
@@ -3568,7 +3573,7 @@ export default function EmployeeDashboard() {
                       const absDays = monthAttendanceMetrics.absentDays
                       const lateDays = monthAttendanceMetrics.lateDays
                       const underDays = monthAttendanceMetrics.undertimeDays
-                      const finalEff = monthAttendanceMetrics.efficiency
+                      const finalEff = attendanceDetailsEfficiencyPct
                       const expectedHours = Number(monthAttendanceMetrics.expectedScheduledHours || 0)
                       const payrollImpactHours = Number(monthAttendanceMetrics.payrollImpactHours || 0)
                       const absenceLostHours = Number(monthAttendanceMetrics.absentHours || 0)
@@ -3582,6 +3587,7 @@ export default function EmployeeDashboard() {
                             { label: 'Present Days', value: pdDays },
                             { label: 'Absent Days', value: absDays },
                             { label: 'Late Days', value: lateDays },
+                            { label: 'Half Days', value: monthAttendanceMetrics.halfday },
                             { label: 'Undertime Days', value: underDays },
                             { label: 'Expected Scheduled Hours', value: `${expectedHours.toFixed(2)} hrs` },
                             { label: 'Payroll Impact Hours', value: `${payrollImpactHours.toFixed(2)} hrs` },

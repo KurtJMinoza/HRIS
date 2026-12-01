@@ -1316,6 +1316,50 @@ class PayrollReportServiceTest extends TestCase
         $this->assertEqualsWithDelta(4660.25, (float) $row['net_pay'], 0.02);
     }
 
+    public function test_payroll_register_keeps_loan_deductions_out_of_government_sss_column(): void
+    {
+        $snapshot = [
+            'summary' => [
+                'display_gross_pay' => 10000.0,
+                'display_net_pay' => 8625.0,
+                'payslip_deduction_lines' => [
+                    [
+                        'key' => 'government:SSS',
+                        'label' => 'SSS (employee)',
+                        'amount' => 875.0,
+                    ],
+                ],
+                'payslip_custom_deduction_lines' => [
+                    [
+                        'key' => 'pay_component:42',
+                        'label' => 'SSS Loan',
+                        'amount' => 500.0,
+                        'category' => 'loan',
+                    ],
+                ],
+            ],
+        ];
+
+        $payslip = new Payslip;
+        $payslip->forceFill([
+            'status' => Payslip::STATUS_FINALIZED,
+            'gross_pay' => 10000.0,
+            'total_deductions' => 1375.0,
+            'net_pay' => 8625.0,
+            'snapshot' => $snapshot,
+        ]);
+
+        $service = app(PayrollReportService::class);
+        $method = (new ReflectionClass($service))->getMethod('rowForPayslip');
+        $method->setAccessible(true);
+        $row = $method->invoke($service, $payslip);
+
+        $this->assertEqualsWithDelta(875.0, (float) $row['sss'], 0.02);
+        $this->assertEqualsWithDelta(500.0, (float) $row['other_deductions'], 0.02);
+        $this->assertEqualsWithDelta(1375.0, (float) $row['total_deductions'], 0.02);
+        $this->assertEqualsWithDelta(8625.0, (float) $row['net_pay'], 0.02);
+    }
+
     public function test_legacy_finalized_report_omits_included_in_basic_pay_column_subtitle(): void
     {
         $service = app(PayrollReportService::class);
