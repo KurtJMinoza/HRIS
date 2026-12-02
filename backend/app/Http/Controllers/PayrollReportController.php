@@ -6,15 +6,56 @@ use App\Models\Company;
 use App\Models\PayrollBatchRun;
 use App\Models\User;
 use App\Models\UserAdminActivityLog;
+use App\Services\DeductionAlphalistService;
 use App\Services\PayrollReportService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 class PayrollReportController extends Controller
 {
     public function __construct(
         private readonly PayrollReportService $payrollReportService,
+        private readonly DeductionAlphalistService $deductionAlphalistService,
     ) {}
+
+    public function deductionAlphalistCutoffs(Request $request): JsonResponse
+    {
+        $this->authorizedActor($request);
+
+        return response()->json([
+            'cutoffs' => $this->deductionAlphalistService->listFinalizedCutoffs(),
+        ]);
+    }
+
+    public function deductionAlphalist(Request $request): JsonResponse
+    {
+        $this->authorizedActor($request);
+        $validated = $this->validatedDeductionAlphalistRequest($request);
+
+        return response()->json($this->deductionAlphalistService->report(
+            $validated['category'],
+            $validated['from_date'],
+            $validated['to_date'],
+        ));
+    }
+
+    public function downloadDeductionAlphalistExcel(Request $request)
+    {
+        $this->authorizedActor($request);
+        $validated = $this->validatedDeductionAlphalistRequest($request);
+        $result = $this->deductionAlphalistService->xlsx(
+            $validated['category'],
+            $validated['from_date'],
+            $validated['to_date'],
+        );
+
+        return response()->streamDownload($result['write'], $result['filename'], [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+        ]);
+    }
 
     public function downloadForRunCompany(Request $request, int $id, int $companyId)
     {
@@ -199,6 +240,19 @@ class PayrollReportController extends Controller
         abort_unless($actor instanceof User, 403);
 
         return $actor;
+    }
+
+    /** @return array{category:string,from_date:string,to_date:string} */
+    private function validatedDeductionAlphalistRequest(Request $request): array
+    {
+        /** @var array{category:string,from_date:string,to_date:string} $validated */
+        $validated = $request->validate([
+            'category' => ['required', 'string', Rule::in(DeductionAlphalistService::CATEGORIES)],
+            'from_date' => ['required', 'date'],
+            'to_date' => ['required', 'date', 'after_or_equal:from_date'],
+        ]);
+
+        return $validated;
     }
 
     private function ensureRunMatchesCompany(PayrollBatchRun $run, Company $company): void

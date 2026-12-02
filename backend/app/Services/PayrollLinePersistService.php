@@ -363,6 +363,7 @@ class PayrollLinePersistService
         foreach ($keys as $key) {
             Cache::forget($key);
         }
+        DeductionAlphalistService::invalidateCache();
 
         HolidayPolicyCache::forgetPolicy($companyId > 0 ? $companyId : null);
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\EmployeeProfileCache;
+use App\Services\DeductionAlphalistService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -46,6 +47,7 @@ class EmployeeDeduction extends Model
             if ($deduction->user_id) {
                 EmployeeProfileCache::forgetForUser((int) $deduction->user_id);
             }
+            DeductionAlphalistService::invalidateCache();
         };
 
         static::saved($invalidate);

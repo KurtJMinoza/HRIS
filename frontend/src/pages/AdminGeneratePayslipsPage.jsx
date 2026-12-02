@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { bulkPayslipDownloadStatusLabel, saveBulkPayslipZipBlob } from '../lib/bulkPayslipDownload'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -26,6 +27,9 @@ import {
   getBankPayrollExportCsvBlobByCutoff,
   getBankPayrollExportPdfBlobByCutoff,
   getBankPayrollExportCutoffs,
+  getDeductionAlphalist,
+  getDeductionAlphalistCutoffs,
+  getDeductionAlphalistXlsxBlob,
   getExecomPayrollReportPdfBlob,
   getExecomPayrollDeductionsPdfBlob,
   getConsultantPayrollReportPdfBlob,
@@ -106,6 +110,7 @@ const RECENT_HEADER_ACTION_BTN =
 const SELECT_ITEM =
   'min-h-11 rounded-xl px-3 py-2.5 pr-9 text-sm font-medium transition-colors focus:bg-brand/10 focus:text-brand data-[state=checked]:bg-brand/10 data-[state=checked]:text-brand'
 const DEMO_ORG_NAME_PATTERN = /^(company\s+[ab]|acme\s+(corp|group))$/i
+const DEDUCTION_ALPHALIST_CATEGORIES = ['FAMES', 'LENDING', 'AWIC']
 
 function payrollModuleTabClass(active) {
   return cn(
@@ -381,6 +386,7 @@ function payrollRowModuleKind(row) {
 export default function AdminGeneratePayslipsPage() {
   const { user } = useAuth()
   const { toast } = useToast()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const hrBase = useHrBasePath()
@@ -441,6 +447,12 @@ export default function AdminGeneratePayslipsPage() {
   const [bankExportCutoffOptions, setBankExportCutoffOptions] = useState([])
   const [bankExportDialogCutoffKey, setBankExportDialogCutoffKey] = useState('')
   const [bankExportCutoffsLoading, setBankExportCutoffsLoading] = useState(false)
+  const [deductionAlphalistDialogOpen, setDeductionAlphalistDialogOpen] = useState(false)
+  const [deductionAlphalistCategory, setDeductionAlphalistCategory] = useState('FAMES')
+  const [deductionAlphalistCutoffKey, setDeductionAlphalistCutoffKey] = useState('')
+  const [deductionAlphalistSearch, setDeductionAlphalistSearch] = useState('')
+  const [deductionAlphalistExporting, setDeductionAlphalistExporting] = useState(false)
+  const [deductionAlphalistExportError, setDeductionAlphalistExportError] = useState(null)
   /** @type {import('react').MutableRefObject<AbortController|null>} */
   const bulkDownloadAbortRef = useRef(null)
   const [bulkDownloadProgress, setBulkDownloadProgress] = useState(null)
@@ -463,6 +475,72 @@ export default function AdminGeneratePayslipsPage() {
     if (!bankExportDialogCutoffKey) return null
     return bankExportCutoffOptions.find((option) => option.key === bankExportDialogCutoffKey) || null
   }, [bankExportDialogCutoffKey, bankExportCutoffOptions])
+
+  const deductionAlphalistCutoffsQuery = useQuery({
+    queryKey: ['deduction-alphalist-cutoffs'],
+    enabled: deductionAlphalistDialogOpen && !isDedicatedPayrollModule && canBulkDownloadPayslipZip,
+    queryFn: ({ signal }) => getDeductionAlphalistCutoffs({ signal }),
+    staleTime: 30000,
+    refetchOnWindowFocus: true,
+  })
+
+  const deductionAlphalistCutoffs = useMemo(
+    () => (Array.isArray(deductionAlphalistCutoffsQuery.data?.cutoffs) ? deductionAlphalistCutoffsQuery.data.cutoffs : []),
+    [deductionAlphalistCutoffsQuery.data],
+  )
+
+  const selectedDeductionAlphalistCutoff = useMemo(
+    () => deductionAlphalistCutoffs.find((cutoff) => cutoff.key === deductionAlphalistCutoffKey) || null,
+    [deductionAlphalistCutoffs, deductionAlphalistCutoffKey],
+  )
+
+  useEffect(() => {
+    if (!deductionAlphalistDialogOpen) return
+    if (deductionAlphalistCutoffKey && deductionAlphalistCutoffs.some((cutoff) => cutoff.key === deductionAlphalistCutoffKey)) return
+
+    const formCutoffKey = payCutoffKey(fromDate, toDate)
+    const preferredCutoff = deductionAlphalistCutoffs.find((cutoff) => cutoff.key === formCutoffKey)
+    setDeductionAlphalistCutoffKey(preferredCutoff?.key || deductionAlphalistCutoffs[0]?.key || '')
+  }, [deductionAlphalistCutoffs, deductionAlphalistCutoffKey, deductionAlphalistDialogOpen, fromDate, toDate])
+
+  const deductionAlphalistQuery = useQuery({
+    queryKey: [
+      'deduction-alphalist',
+      'loan-detail-v2',
+      deductionAlphalistCategory,
+      selectedDeductionAlphalistCutoff?.from_date || '',
+      selectedDeductionAlphalistCutoff?.to_date || '',
+    ],
+    enabled: deductionAlphalistDialogOpen && Boolean(selectedDeductionAlphalistCutoff) && !isDedicatedPayrollModule && canBulkDownloadPayslipZip,
+    queryFn: ({ signal }) => getDeductionAlphalist(
+      {
+        category: deductionAlphalistCategory,
+        from_date: selectedDeductionAlphalistCutoff.from_date,
+        to_date: selectedDeductionAlphalistCutoff.to_date,
+      },
+      { signal },
+    ),
+    staleTime: 30000,
+    refetchOnWindowFocus: true,
+  })
+
+  const deductionAlphalistRows = useMemo(
+    () => (Array.isArray(deductionAlphalistQuery.data?.employees) ? deductionAlphalistQuery.data.employees : []),
+    [deductionAlphalistQuery.data],
+  )
+  const normalizedDeductionAlphalistSearch = deductionAlphalistSearch.trim().toLocaleLowerCase()
+  const filteredDeductionAlphalistRows = useMemo(() => {
+    if (!normalizedDeductionAlphalistSearch) return deductionAlphalistRows
+    return deductionAlphalistRows.filter((row) =>
+      [row.full_name, row.company_name, row.loan_name].some((value) =>
+        String(value || '').toLocaleLowerCase().includes(normalizedDeductionAlphalistSearch),
+      ),
+    )
+  }, [deductionAlphalistRows, normalizedDeductionAlphalistSearch])
+  const deductionAlphalistEmployeeCount = Number(deductionAlphalistQuery.data?.employee_count ?? 0)
+  const deductionAlphalistLoanCount = Number(deductionAlphalistQuery.data?.loan_count ?? deductionAlphalistRows.length)
+  const deductionAlphalistGrandTotal = Number(deductionAlphalistQuery.data?.grand_total ?? 0)
+  const hasDeductionAlphalistRows = deductionAlphalistLoanCount > 0
 
   const loadBankExportCutoffs = useCallback(async () => {
     if (isDedicatedPayrollModule || !canBulkDownloadPayslipZip) return
@@ -493,6 +571,11 @@ export default function AdminGeneratePayslipsPage() {
   const handleOpenBankExportDialog = () => {
     setBankExportDialogOpen(true)
     void loadBankExportCutoffs()
+  }
+
+  const handleOpenDeductionAlphalistDialog = () => {
+    setDeductionAlphalistExportError(null)
+    setDeductionAlphalistDialogOpen(true)
   }
 
   const loadMeta = useCallback(async () => {
@@ -756,6 +839,8 @@ export default function AdminGeneratePayslipsPage() {
     const onFinalized = () => {
       loadCompanySummary()
       if (bankExportDialogOpen) void loadBankExportCutoffs()
+      void queryClient.invalidateQueries({ queryKey: ['deduction-alphalist-cutoffs'] })
+      void queryClient.invalidateQueries({ queryKey: ['deduction-alphalist'] })
     }
     const onStorage = (e) => {
       if (e.key === 'hr:payroll-finalized-at') {
@@ -775,7 +860,7 @@ export default function AdminGeneratePayslipsPage() {
         window.removeEventListener('storage', onStorage)
       }
     }
-  }, [loadCompanySummary, loadBankExportCutoffs, bankExportDialogOpen])
+  }, [loadCompanySummary, loadBankExportCutoffs, bankExportDialogOpen, queryClient])
 
   const selectedCompany = useMemo(
     () => companies.find((c) => String(c.id) === String(companyId)),
@@ -1213,6 +1298,35 @@ export default function AdminGeneratePayslipsPage() {
       })
     } finally {
       setBankPayrollExportDownloadingFormat(null)
+    }
+  }
+
+  const handleDownloadDeductionAlphalist = async () => {
+    if (!selectedDeductionAlphalistCutoff || !hasDeductionAlphalistRows || deductionAlphalistExporting) return
+    if (!canBulkDownloadPayslipZip || isDedicatedPayrollModule) return
+
+    setDeductionAlphalistExportError(null)
+    setDeductionAlphalistExporting(true)
+    try {
+      const blob = await getDeductionAlphalistXlsxBlob({
+        category: deductionAlphalistCategory,
+        from_date: selectedDeductionAlphalistCutoff.from_date,
+        to_date: selectedDeductionAlphalistCutoff.to_date,
+      })
+      savePdfBlob(
+        blob,
+        `${deductionAlphalistCategory}_ALPHALIST_${selectedDeductionAlphalistCutoff.from_date}_${selectedDeductionAlphalistCutoff.to_date}.xlsx`,
+      )
+      toast({
+        title: `${deductionAlphalistCategory} alphalist downloaded`,
+        description: `The ${deductionAlphalistCategory} deduction alphalist is downloading as an Excel file.`,
+      })
+    } catch (e) {
+      const message = e.message || 'Could not download the deduction alphalist.'
+      setDeductionAlphalistExportError(message)
+      toast({ title: 'Deduction Alphalist failed', description: message, variant: 'destructive' })
+    } finally {
+      setDeductionAlphalistExporting(false)
     }
   }
 
@@ -2059,7 +2173,7 @@ export default function AdminGeneratePayslipsPage() {
                 </CardDescription>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select value={recentModuleFilter} onValueChange={setRecentModuleFilter}>
                 <SelectTrigger className={`${SELECT_TRIGGER} h-9 w-[11.5rem] rounded-lg text-xs`}>
                   <SelectValue />
@@ -2092,21 +2206,38 @@ export default function AdminGeneratePayslipsPage() {
                 </SelectContent>
               </Select>
               {!isDedicatedPayrollModule && canBulkDownloadPayslipZip ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleOpenBankExportDialog}
-                  disabled={listLoading || bankPayrollExportDownloadingFormat != null}
-                  className={RECENT_HEADER_ACTION_BTN}
-                >
-                  {bankPayrollExportDownloadingFormat ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <Landmark className="mr-2 h-4 w-4" />
-                  )}
-                  Bank Payroll Export (AUB)
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleOpenDeductionAlphalistDialog}
+                    disabled={listLoading || deductionAlphalistExporting}
+                    className={RECENT_HEADER_ACTION_BTN}
+                  >
+                    {deductionAlphalistExporting ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <FileSpreadsheet className="mr-2 h-4 w-4" />
+                    )}
+                    Deduction Alphalist
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleOpenBankExportDialog}
+                    disabled={listLoading || bankPayrollExportDownloadingFormat != null}
+                    className={RECENT_HEADER_ACTION_BTN}
+                  >
+                    {bankPayrollExportDownloadingFormat ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Landmark className="mr-2 h-4 w-4" />
+                    )}
+                    Bank Payroll Export (AUB)
+                  </Button>
+                </>
               ) : null}
               <Button
                 type="button"
@@ -2530,6 +2661,227 @@ export default function AdminGeneratePayslipsPage() {
                 disabled={bankPayrollExportDownloadingFormat != null}
               >
                 Cancel
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Deduction Alphalist Dialog */}
+        <Dialog
+          open={deductionAlphalistDialogOpen}
+          onOpenChange={(open) => {
+            if (!deductionAlphalistExporting) setDeductionAlphalistDialogOpen(open)
+          }}
+        >
+          <DialogContent className="max-h-[calc(100vh-2rem)] gap-0 overflow-y-auto border-brand/20 bg-card p-0 shadow-2xl shadow-slate-950/20 sm:max-w-4xl dark:shadow-black/50 [&>button]:right-4 [&>button]:top-4 [&>button]:rounded-lg [&>button]:border [&>button]:border-brand/20 [&>button]:bg-card [&>button]:p-1.5 [&>button]:text-muted-foreground [&>button]:opacity-100 [&>button]:shadow-sm [&>button]:transition-colors [&>button]:hover:bg-brand/10 [&>button]:hover:text-brand">
+            <DialogHeader className="border-b border-brand/20 bg-gradient-to-r from-brand/15 via-brand/5 to-transparent px-6 py-5 pr-14 text-left">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand/25 bg-brand text-brand-foreground shadow-sm shadow-brand/20">
+                  <FileSpreadsheet className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <DialogTitle className="text-lg font-bold tracking-tight text-foreground">Deduction Alphalist</DialogTitle>
+                  <DialogDescription className="max-w-2xl text-left text-sm leading-relaxed text-muted-foreground">
+                    Review each actual finalized loan deduction by payroll cutoff, then export the selected category as a clean Excel alphalist.
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            <div className="space-y-5 px-6 py-5">
+              <div className="grid gap-4 rounded-2xl border border-border/70 bg-muted/25 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end dark:bg-muted/10">
+                <div className="space-y-2">
+                  <Label htmlFor="deduction-alphalist-cutoff" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Payroll cutoff</Label>
+                  {deductionAlphalistCutoffsQuery.isLoading ? (
+                    <div className="flex items-center gap-2 rounded-lg border border-border/60 px-3 py-2.5 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading finalized cutoffs...
+                    </div>
+                  ) : deductionAlphalistCutoffs.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-border/70 px-3 py-2.5 text-sm text-muted-foreground">
+                      No finalized payroll cutoffs are available yet.
+                    </p>
+                  ) : (
+                    <Select
+                      value={deductionAlphalistCutoffKey || undefined}
+                      onValueChange={(value) => {
+                        setDeductionAlphalistCutoffKey(value)
+                        setDeductionAlphalistExportError(null)
+                      }}
+                    >
+                      <SelectTrigger id="deduction-alphalist-cutoff" className={SELECT_TRIGGER}>
+                        <SelectValue placeholder="Select payroll cutoff" />
+                      </SelectTrigger>
+                      <SelectContent className={SELECT_CONTENT}>
+                        {deductionAlphalistCutoffs.map((cutoff) => (
+                          <SelectItem key={cutoff.key} value={cutoff.key} className={SELECT_ITEM}>
+                            {formatPayPeriodRange(cutoff.from_date, cutoff.to_date)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deduction category</Label>
+                  <div role="tablist" aria-label="Deduction category" className="flex rounded-xl border border-border/80 bg-background/90 p-1 shadow-sm dark:bg-input/30">
+                    {DEDUCTION_ALPHALIST_CATEGORIES.map((category) => (
+                      <Button
+                        key={category}
+                        type="button"
+                        role="tab"
+                        aria-selected={deductionAlphalistCategory === category}
+                        variant="ghost"
+                        size="sm"
+                        className={cn(
+                          'rounded-lg px-3.5 text-xs font-bold transition-all',
+                          deductionAlphalistCategory === category
+                            ? 'bg-brand text-brand-foreground shadow-sm hover:bg-brand/90 hover:text-brand-foreground'
+                            : 'text-muted-foreground hover:bg-brand/10 hover:text-brand',
+                        )}
+                        onClick={() => {
+                          setDeductionAlphalistCategory(category)
+                          setDeductionAlphalistExportError(null)
+                        }}
+                      >
+                        {category}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {deductionAlphalistCutoffsQuery.error && (
+                <p className="text-sm text-destructive" role="alert">
+                  {deductionAlphalistCutoffsQuery.error?.message || 'Failed to load finalized payroll cutoffs.'}
+                </p>
+              )}
+              {deductionAlphalistExportError && (
+                <p className="text-sm text-destructive" role="alert">
+                  {deductionAlphalistExportError}
+                </p>
+              )}
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+                  <div className="rounded-xl border border-border/60 bg-muted/25 px-3.5 py-3 dark:bg-muted/10">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Total employees</p>
+                    <p className="mt-0.5 text-xl font-bold tabular-nums tracking-tight text-foreground">{deductionAlphalistEmployeeCount.toLocaleString()}</p>
+                  </div>
+                  <div className="rounded-xl border border-border/60 bg-muted/25 px-3.5 py-3 dark:bg-muted/10">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Loan entries</p>
+                    <p className="mt-0.5 text-xl font-bold tabular-nums tracking-tight text-foreground">{deductionAlphalistLoanCount.toLocaleString()}</p>
+                  </div>
+                  <div className="rounded-xl border border-brand/25 bg-brand/10 px-3.5 py-3 dark:bg-brand/15">
+                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Total deduction</p>
+                    <p className="mt-0.5 text-xl font-bold tabular-nums tracking-tight text-brand">{formatPeso(deductionAlphalistGrandTotal)}</p>
+                  </div>
+                </div>
+                <div className="w-full sm:w-72">
+                  <Label htmlFor="deduction-alphalist-search" className="sr-only">Search employee or company</Label>
+                  <Input
+                    id="deduction-alphalist-search"
+                    type="search"
+                    value={deductionAlphalistSearch}
+                    onChange={(event) => setDeductionAlphalistSearch(event.target.value)}
+                    placeholder="Search employee, company, or loan..."
+                    className="h-10 rounded-xl border-border/80 bg-background/80 shadow-sm focus-visible:border-brand/60 focus-visible:ring-brand/20 dark:bg-input/30"
+                  />
+                </div>
+              </div>
+
+              <div className="max-h-[45vh] overflow-auto rounded-2xl border border-border/70 bg-background/60 shadow-inner shadow-slate-950/[0.02] dark:bg-input/10">
+                <Table>
+                  <TableHeader className="sticky top-0 z-10 bg-muted/70 backdrop-blur dark:bg-muted/50">
+                    <TableRow className="border-border/60 hover:bg-transparent">
+                      <TableHead className="h-11 font-semibold uppercase tracking-wide text-muted-foreground">Full Name</TableHead>
+                      <TableHead className="h-11 font-semibold uppercase tracking-wide text-muted-foreground">Company</TableHead>
+                      <TableHead className="h-11 font-semibold uppercase tracking-wide text-muted-foreground">Loan</TableHead>
+                      <TableHead className="h-11 text-right font-semibold uppercase tracking-wide text-muted-foreground">Total Deduction</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {deductionAlphalistQuery.isLoading ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-10 text-center text-sm text-muted-foreground">
+                          <Loader2 className="mr-2 inline h-4 w-4 animate-spin" />
+                          Loading {deductionAlphalistCategory} deductions...
+                        </TableCell>
+                      </TableRow>
+                    ) : deductionAlphalistQuery.error ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-10 text-center text-sm text-destructive">
+                          {deductionAlphalistQuery.error?.message || 'Failed to load the deduction alphalist.'}
+                        </TableCell>
+                      </TableRow>
+                    ) : !selectedDeductionAlphalistCutoff ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-10 text-center text-sm text-muted-foreground">
+                          Select a finalized payroll cutoff to view deductions.
+                        </TableCell>
+                      </TableRow>
+                    ) : !hasDeductionAlphalistRows ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-10 text-center text-sm text-muted-foreground">
+                          No {deductionAlphalistCategory} deduction records exist for this finalized payroll cutoff.
+                        </TableCell>
+                      </TableRow>
+                    ) : filteredDeductionAlphalistRows.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-10 text-center text-sm text-muted-foreground">
+                          No employees match your search.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredDeductionAlphalistRows.map((row) => (
+                        <TableRow key={row.row_key || `${row.employee_id}-${row.loan_name}`} className="border-border/40 transition-colors hover:bg-brand/5">
+                          <TableCell className="font-medium text-foreground">{row.full_name}</TableCell>
+                          <TableCell className="text-muted-foreground">{row.company_name}</TableCell>
+                          <TableCell className="text-muted-foreground">{row.loan_name}</TableCell>
+                          <TableCell className="text-right font-medium tabular-nums">{formatPeso(row.total_deduction)}</TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                  {hasDeductionAlphalistRows && (
+                    <tfoot className="border-t border-brand/25 bg-brand/10">
+                      <tr>
+                        <td colSpan={3} className="px-4 py-3 text-sm font-semibold uppercase tracking-wide text-foreground">
+                          Grand Total{normalizedDeductionAlphalistSearch ? ' (all records)' : ''}
+                        </td>
+                        <td className="px-4 py-3 text-right text-sm font-semibold tabular-nums text-foreground">
+                          {formatPeso(deductionAlphalistGrandTotal)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </Table>
+              </div>
+            </div>
+
+            <DialogFooter className="border-t border-border/70 bg-muted/20 px-6 py-4 sm:justify-between dark:bg-muted/10">
+              <p className="hidden text-xs text-muted-foreground sm:block">Only the selected category and its individual loans are included in the Excel file.</p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeductionAlphalistDialogOpen(false)}
+                disabled={deductionAlphalistExporting}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void handleDownloadDeductionAlphalist()}
+                disabled={!selectedDeductionAlphalistCutoff || !hasDeductionAlphalistRows || deductionAlphalistExporting}
+                className="min-w-36 bg-brand font-semibold text-brand-foreground shadow-sm shadow-brand/25 hover:bg-brand/90"
+              >
+                {deductionAlphalistExporting ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="mr-2 h-4 w-4" />
+                )}
+                Export {deductionAlphalistCategory}
               </Button>
             </DialogFooter>
           </DialogContent>

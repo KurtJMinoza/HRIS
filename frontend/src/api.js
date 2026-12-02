@@ -3804,6 +3804,45 @@ export async function getReportsPayrollDeductionsXlsxBlob(params = {}) {
   return res.blob()
 }
 
+/** Finalized payroll cutoffs available to the deduction alphalist. */
+export async function getDeductionAlphalistCutoffs(fetchOpts = {}) {
+  const res = await authenticatedFetch('/reports/deduction-alphalist/cutoffs', fetchOpts)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to load deduction alphalist cutoffs')
+  return data
+}
+
+/**
+ * Finalized actual deductions for one category and payroll cutoff.
+ * @param {{ category: 'FAMES'|'LENDING'|'AWIC', from_date: string, to_date: string }} params
+ */
+export async function getDeductionAlphalist(params = {}, fetchOpts = {}) {
+  const q = new URLSearchParams()
+  if (params.category) q.set('category', String(params.category))
+  if (params.from_date) q.set('from_date', String(params.from_date))
+  if (params.to_date) q.set('to_date', String(params.to_date))
+  const res = await authenticatedFetch(`/reports/deduction-alphalist?${q.toString()}`, fetchOpts)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to load deduction alphalist')
+  return data
+}
+
+/** Download a single-category deduction alphalist Excel workbook. */
+export async function getDeductionAlphalistXlsxBlob(params = {}) {
+  const q = new URLSearchParams()
+  if (params.category) q.set('category', String(params.category))
+  if (params.from_date) q.set('from_date', String(params.from_date))
+  if (params.to_date) q.set('to_date', String(params.to_date))
+  const res = await authenticatedFetch(`/reports/deduction-alphalist/xlsx?${q.toString()}`, {
+    timeoutMs: 120000,
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.message || 'Failed to download deduction alphalist Excel')
+  }
+  return res.blob()
+}
+
 const BULK_PAYSLIP_POLL_MS = 2500
 
 /**

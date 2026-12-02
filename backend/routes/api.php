@@ -805,6 +805,9 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/reports/payroll-report/xlsx', [PayrollReportController::class, 'downloadExcelFromReports']);
             Route::get('/reports/payroll-deductions-report', [PayrollReportController::class, 'downloadDeductionsFromReports']);
             Route::get('/reports/payroll-deductions-report/xlsx', [PayrollReportController::class, 'downloadDeductionsExcelFromReports']);
+            Route::get('/reports/deduction-alphalist/cutoffs', [PayrollReportController::class, 'deductionAlphalistCutoffs']);
+            Route::get('/reports/deduction-alphalist', [PayrollReportController::class, 'deductionAlphalist']);
+            Route::get('/reports/deduction-alphalist/xlsx', [PayrollReportController::class, 'downloadDeductionAlphalistExcel']);
         });
         Route::middleware('permission:approval.workflow.manage')->group(function () {
             Route::get('/admin/approval-workflow-settings', [ApprovalWorkflowSettingsController::class, 'index']);
