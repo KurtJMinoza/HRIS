@@ -531,7 +531,7 @@ class OvertimeAutoApproveService
 
     /**
      * Attempt final auto-approval after filing. Returns true when the request was auto-approved.
-     * Approved hours are capped by remaining daily allowance (max_hours_per_day − already approved).
+     * Requests that exceed the remaining daily allowance stay in the normal approval workflow.
      */
     public function tryAutoApproveAfterFiling(Overtime $overtime, User $employee): bool
     {
@@ -595,8 +595,21 @@ class OvertimeAutoApproveService
             return false;
         }
 
-        $approveHours = round(min($requestedHours, $remaining), 2);
-        $capped = $approveHours < $requestedHours;
+        if ($requestedHours > $remaining) {
+            Log::info('overtime_auto_approve.skipped_daily_limit', [
+                'overtime_id' => (int) $overtime->id,
+                'user_id' => (int) $employee->id,
+                'date' => $dateYmd,
+                'requested_hours' => $requestedHours,
+                'remaining_auto_approve_hours' => $remaining,
+                'max_hours_per_day' => $maxHours,
+                'already_approved_hours' => $alreadyApproved,
+            ]);
+
+            return false;
+        }
+
+        $approveHours = $requestedHours;
 
         try {
             $d = Carbon::parse($dateYmd)->startOfDay();
@@ -621,21 +634,12 @@ class OvertimeAutoApproveService
             return false;
         }
 
-        $details = $capped
-            ? sprintf(
-                'Auto-approved %.2f of %.2f hours (daily limit %.2f hrs; %.2f already approved; OT rule %s).',
-                $approveHours,
-                $requestedHours,
-                $maxHours,
-                $alreadyApproved,
-                $expectedRule,
-            )
-            : sprintf(
-                'Auto-approved %.2f hours (daily limit %.2f hrs; OT rule %s — present + holiday scope).',
-                $approveHours,
-                $maxHours,
-                $expectedRule,
-            );
+        $details = sprintf(
+            'Auto-approved %.2f hours (daily limit %.2f hrs; OT rule %s — present + holiday scope).',
+            $approveHours,
+            $maxHours,
+            $expectedRule,
+        );
 
         $now = now();
         $roleLabel = $this->hrRoleResolver->resolve($actor)->badgeLabel();
@@ -694,7 +698,6 @@ class OvertimeAutoApproveService
             'approved_hours' => $approveHours,
             'requested_hours' => $requestedHours,
             'max_hours_per_day' => $maxHours,
-            'capped' => $capped,
             'ph_ot_rule' => $expectedRule,
             'filed_ph_ot_rule' => $filedRule,
         ]);
