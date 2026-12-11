@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   CircleDollarSign,
   ClipboardList,
+  Download,
+  FileSpreadsheet,
   History,
   Info,
   Loader2,
@@ -18,6 +20,8 @@ import {
 import { AgcBrandLogo } from '@/components/AgcBrandLogo'
 import {
   createAdminRefund,
+  downloadAdminNonBasicRefunds,
+  getAdminNonBasicRefundExportCompanies,
   getAdminRefundCounts,
   getAdminRefundDetail,
   getAdminRefunds,
@@ -59,6 +63,7 @@ import {
 } from '@/lib/adminFormDialogStyles'
 import {
   REFUND_REASONS,
+  NON_BASIC_PAYROLL_REFUND_REASONS,
   REFUND_STATUSES,
   formatPeso,
   refundComponentRows,
@@ -103,6 +108,7 @@ const REFUND_REASON_GROUP_LABELS = {
   schedule: 'Schedule',
   payroll_computation: 'Payroll computation',
   other: 'Other',
+  non_basic_payroll: 'Separate Payroll Refunds (not Basic Pay)',
 }
 
 const STATUS_FILTERS = [
@@ -549,6 +555,7 @@ function CreateRefundDialog({ open, onOpenChange, onCreated, perms, editId = nul
     cutoff_start_date: '',
     cutoff_end_date: '',
     direct_refund_amount: '',
+    custom_reason_label: '',
     reason_notes: '',
   })
   const [preview, setPreview] = useState(null)
@@ -583,7 +590,7 @@ function CreateRefundDialog({ open, onOpenChange, onCreated, perms, editId = nul
     setForm({
       employee_id: '', reason: '', affected_date: '', affected_date_to: '',
       cutoff_start_date: '', cutoff_end_date: '',
-      direct_refund_amount: '', reason_notes: '',
+      direct_refund_amount: '', custom_reason_label: '', reason_notes: '',
     })
     setEmployeeQuery('')
     setEmployees([])
@@ -638,6 +645,7 @@ function CreateRefundDialog({ open, onOpenChange, onCreated, perms, editId = nul
           cutoff_start_date: d.cutoff_start_date || '',
           cutoff_end_date: d.cutoff_end_date || '',
           direct_refund_amount: String(Number(d.calculation?.refund_signed_amount ?? d.refund_amount ?? 0)),
+          custom_reason_label: d.calculation?.custom_reason_label || '',
           reason_notes: d.reason_notes || '',
         })
         setSelectedEmployeeMeta({
@@ -738,6 +746,7 @@ function CreateRefundDialog({ open, onOpenChange, onCreated, perms, editId = nul
     direct_refund_amount: form.direct_refund_amount !== ''
       ? Number(form.direct_refund_amount)
       : null,
+    custom_reason_label: form.custom_reason_label.trim() || null,
     reason_notes: form.reason_notes || null,
   }), [form])
 
@@ -760,7 +769,11 @@ function CreateRefundDialog({ open, onOpenChange, onCreated, perms, editId = nul
     }
   }
 
-  const canSave = form.employee_id && form.reason && form.affected_date && form.direct_refund_amount !== ''
+  const canSave = form.employee_id
+    && form.reason
+    && form.affected_date
+    && form.direct_refund_amount !== ''
+    && (form.reason !== 'custom_non_basic_payroll_refund' || form.custom_reason_label.trim() !== '')
 
   const selectEmployee = (emp) => {
     setForm((f) => ({ ...f, employee_id: emp.id }))
@@ -1010,7 +1023,30 @@ function CreateRefundDialog({ open, onOpenChange, onCreated, perms, editId = nul
                           </optgroup>
                         ))}
                       </select>
+                      {NON_BASIC_PAYROLL_REFUND_REASONS.has(form.reason) ? (
+                        <div className="flex gap-2.5 rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-3 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+                          <Info className="mt-0.5 size-4 shrink-0" />
+                          <p>This is a separate Payroll Refund adjustment. It will not be added to Basic Pay. A negative amount is recorded as a payroll recovery.</p>
+                        </div>
+                      ) : null}
                     </div>
+
+                    {form.reason === 'custom_non_basic_payroll_refund' ? (
+                      <div className="space-y-2 sm:space-y-3">
+                        <Label htmlFor="refund-custom-reason-label" className={refundModalLabelClass}>
+                          Custom payslip label <span className="text-destructive">*</span>
+                        </Label>
+                        <Input
+                          id="refund-custom-reason-label"
+                          maxLength={100}
+                          placeholder="e.g. Maxicare Premium Refund"
+                          value={form.custom_reason_label}
+                          onChange={(e) => setForm((f) => ({ ...f, custom_reason_label: e.target.value }))}
+                          className={refundModalFieldClass}
+                        />
+                        <p className={refundModalHintClass}>This name appears on the employee’s payslip and refund exports.</p>
+                      </div>
+                    ) : null}
 
                     <div className="space-y-2 sm:space-y-3">
                       <Label htmlFor="refund-notes" className={refundModalLabelClass}>Reason notes</Label>
@@ -1096,7 +1132,7 @@ function RefundsTable({ items, loading, onView, onApprove, onReject, onVoid, can
             <th className={requestModuleThClass}>Reason</th>
             <th className={requestModuleThClass}>Affected date</th>
             <th className={requestModuleThClass}>Type</th>
-            <th className={requestModuleThRightClass}>Amount</th>
+            <th className={requestModuleThRightClass}>Total Refund</th>
             <th className={requestModuleThClass}>Status</th>
             <th className={requestModuleThRightClass}>Actions</th>
           </tr>
@@ -1164,6 +1200,48 @@ export default function AdminRefundsPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [editDraftId, setEditDraftId] = useState(null)
   const [detailRemarkMode, setDetailRemarkMode] = useState(null)
+  const [exportCompanies, setExportCompanies] = useState([])
+  const [exportCompanyId, setExportCompanyId] = useState('')
+  const [exportCompaniesLoading, setExportCompaniesLoading] = useState(false)
+  const [exportingRefunds, setExportingRefunds] = useState(false)
+
+  const loadExportCompanies = useCallback(async () => {
+    setExportCompaniesLoading(true)
+    try {
+      const companies = await getAdminNonBasicRefundExportCompanies()
+      setExportCompanies(companies)
+      setExportCompanyId((current) => companies.some((company) => String(company.id) === current)
+        ? current
+        : String(companies[0]?.id || ''))
+    } catch (error) {
+      toast({ title: 'Could not load export companies', description: error.message, variant: 'destructive' })
+    } finally {
+      setExportCompaniesLoading(false)
+    }
+  }, [toast])
+
+  useEffect(() => { loadExportCompanies() }, [loadExportCompanies])
+
+  const exportCompanyRefunds = useCallback(async () => {
+    if (!exportCompanyId) return
+    setExportingRefunds(true)
+    try {
+      const { blob, filename } = await downloadAdminNonBasicRefunds(exportCompanyId)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      toast({ title: 'Refund export downloaded', description: filename })
+    } catch (error) {
+      toast({ title: 'Refund export failed', description: error.message, variant: 'destructive' })
+    } finally {
+      setExportingRefunds(false)
+    }
+  }, [exportCompanyId, toast])
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchInput.trim()), 300)
@@ -1204,9 +1282,8 @@ export default function AdminRefundsPage() {
 
   const refreshAll = useCallback(async () => {
     setPage(1)
-    await loadCounts()
-    await loadList({ page: 1 })
-  }, [loadCounts, loadList])
+    await Promise.all([loadCounts(), loadList({ page: 1 }), loadExportCompanies()])
+  }, [loadCounts, loadList, loadExportCompanies])
 
   const countForFilter = (value) => {
     if (value === 'all') return counts.all
@@ -1259,6 +1336,28 @@ export default function AdminRefundsPage() {
             </h1>
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-card p-1.5 shadow-sm">
+              <FileSpreadsheet className="ml-1 size-4 text-brand" />
+              <select
+                aria-label="Company for non-basic refund export"
+                value={exportCompanyId}
+                onChange={(event) => setExportCompanyId(event.target.value)}
+                disabled={exportCompaniesLoading || !exportCompanies.length || exportingRefunds}
+                className="h-9 min-w-40 rounded-lg border-0 bg-transparent px-2 text-sm font-medium outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-60"
+              >
+                {exportCompanies.length ? exportCompanies.map((company) => (
+                  <option key={company.id} value={company.id}>{company.name}</option>
+                )) : <option value="">No refunds to export</option>}
+              </select>
+              <Button
+                onClick={exportCompanyRefunds}
+                disabled={!exportCompanyId || exportingRefunds || exportCompaniesLoading}
+                className={cn('h-9 rounded-lg px-3 font-bold', ORANGE_BUTTON)}
+              >
+                {exportingRefunds ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+                Export Refunds
+              </Button>
+            </div>
             {perms.canCreate && (
               <Button onClick={openCreate} className={cn('h-10 rounded-xl px-4 font-bold', ORANGE_BUTTON)}>
                 <Plus className="mr-2 size-4" />

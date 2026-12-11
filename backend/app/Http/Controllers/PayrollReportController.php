@@ -97,6 +97,16 @@ class PayrollReportController extends Controller
         return $this->downloadExcel($request, $run, $company, $actor, true);
     }
 
+    public function downloadBasicPayRefundListExcel(Request $request, int $id, int $companyId)
+    {
+        return $this->downloadRefundListExcel($request, $id, $companyId, 'basic_pay');
+    }
+
+    public function downloadNonBasicPayRefundListExcel(Request $request, int $id, int $companyId)
+    {
+        return $this->downloadRefundListExcel($request, $id, $companyId, 'non_basic_pay');
+    }
+
     public function downloadFromReports(Request $request)
     {
         $actor = $this->authorizedActor($request);
@@ -227,6 +237,28 @@ class PayrollReportController extends Controller
         $actionPrefix = $deductionOnly ? 'payroll_deductions_report' : 'payroll_report';
         $this->logAudit($request, $actor, $company, $run, $actionPrefix.'_excel_viewed', (int) $result['employee_count']);
         $this->logAudit($request, $actor, $company, $run, $actionPrefix.'_excel_downloaded', (int) $result['employee_count']);
+
+        return response()->streamDownload($result['write'], $result['filename'], [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+        ]);
+    }
+
+    private function downloadRefundListExcel(Request $request, int $runId, int $companyId, string $type)
+    {
+        $actor = $this->authorizedActor($request);
+        $run = PayrollBatchRun::query()->findOrFail($runId);
+        $company = Company::query()->findOrFail($companyId);
+        $this->ensureRunMatchesCompany($run, $company);
+
+        try {
+            $result = $this->payrollReportService->excelRefundListForRunCompany($run, $company, $type);
+        } catch (\RuntimeException $e) {
+            abort(422, $e->getMessage());
+        }
+
+        $action = $type === 'basic_pay' ? 'basic_pay_refund_list' : 'non_basic_pay_refund_list';
+        $this->logAudit($request, $actor, $company, $run, $action.'_downloaded', (int) $result['employee_count']);
 
         return response()->streamDownload($result['write'], $result['filename'], [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -31,6 +31,7 @@ class RefundCalculationService
         'holiday_premium_pay' => 'Holiday Pay',
         'paid_leave' => 'Leave Adjustments',
         'rest_day_worked_pay' => 'Rest Day Worked Pay',
+        'standalone_refund' => 'Non-Basic Payroll Refund',
     ];
 
     private const BREAKDOWN_COMPONENT_ALIASES = [
@@ -101,6 +102,10 @@ class RefundCalculationService
                 $cutoffEnd,
                 (float) $input['direct_refund_amount']
             );
+        }
+
+        if (RefundRequest::isNonBasicPayrollRefundReason($reason)) {
+            throw new InvalidArgumentException('Enter the standalone refund amount for this non-basic payroll reason.');
         }
 
         $payload = is_array($input['correction_payload'] ?? null) ? $input['correction_payload'] : [];
@@ -249,19 +254,19 @@ class RefundCalculationService
         [$finalized, $batchRunId, $lockMessage] = $this->detectFinalizedPayroll($employee, $cutoffStart, $cutoffEnd);
 
         $absoluteAmount = abs($signedAmount);
-        $components = [
-            'regular_pay' => [
-                'label' => self::COMPONENT_KEYS['regular_pay'],
-                'paid' => $signedAmount < 0 ? $absoluteAmount : 0.0,
-                'expected' => $signedAmount > 0 ? $absoluteAmount : 0.0,
-                'difference' => $signedAmount,
-            ],
-            'ot_pay' => ['label' => self::COMPONENT_KEYS['ot_pay'], 'paid' => 0.0, 'expected' => 0.0, 'difference' => 0.0],
-            'nd_pay' => ['label' => self::COMPONENT_KEYS['nd_pay'], 'paid' => 0.0, 'expected' => 0.0, 'difference' => 0.0],
-            'holiday_premium_pay' => ['label' => self::COMPONENT_KEYS['holiday_premium_pay'], 'paid' => 0.0, 'expected' => 0.0, 'difference' => 0.0],
-            'paid_leave' => ['label' => self::COMPONENT_KEYS['paid_leave'], 'paid' => 0.0, 'expected' => 0.0, 'difference' => 0.0],
-            'rest_day_worked_pay' => ['label' => self::COMPONENT_KEYS['rest_day_worked_pay'], 'paid' => 0.0, 'expected' => 0.0, 'difference' => 0.0],
-        ];
+        $componentKey = RefundRequest::isNonBasicPayrollRefundReason($reason)
+            ? 'standalone_refund'
+            : 'regular_pay';
+        $components = [];
+        foreach (self::COMPONENT_KEYS as $key => $label) {
+            $difference = $key === $componentKey ? $signedAmount : 0.0;
+            $components[$key] = [
+                'label' => $label,
+                'paid' => $difference < 0 ? $absoluteAmount : 0.0,
+                'expected' => $difference > 0 ? $absoluteAmount : 0.0,
+                'difference' => $difference,
+            ];
+        }
 
         return [
             'employee' => $employee,
@@ -283,9 +288,13 @@ class RefundCalculationService
             'original_batch_run_id' => $batchRunId,
             'lock_message' => $lockMessage,
             'application_timing' => $finalized ? 'next_payroll' : 'selected_payroll_cycle',
-            'application_note' => $finalized
+            'application_note' => RefundRequest::isNonBasicPayrollRefundReason($reason)
+                ? ($finalized
+                    ? 'This non-basic payroll refund will be applied to the next eligible payroll as a separate Payroll Refund line. It will not change Basic Pay.'
+                    : 'This will appear as a separate Payroll Refund line on the selected payroll cycle and will not change Basic Pay. A negative amount records a payroll recovery.')
+                : ($finalized
                 ? 'The selected payroll cycle is already finalized and locked. After approval, this manual adjustment applies on the employee\'s next eligible payroll — as extra pay (positive amount) or a payroll recovery deduction (negative amount).'
-                : 'This manual adjustment will be reflected on the selected payroll cycle. Enter a positive amount for a refund/additional pay, or a negative amount for a payroll recovery deduction.',
+                : 'This manual adjustment will be reflected on the selected payroll cycle. Enter a positive amount for a refund/additional pay, or a negative amount for a payroll recovery deduction.'),
             'warnings' => $finalized
                 ? array_values(array_filter([
                     'Manual amount mode: the selected payroll cycle is finalized; the amount applies on the next eligible payroll.',

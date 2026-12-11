@@ -6,12 +6,11 @@ export const requestModuleTableClass =
 
 export const leaveEmployeeTableClass = cn(requestModuleTableClass, '!table-auto')
 
-export const leaveAdminTableClass = cn(requestModuleTableClass, 'min-w-[62rem] !table-auto')
+export const leaveAdminTableClass = cn(requestModuleTableClass, 'min-w-[56rem] !table-auto')
 
-/** OT admin: fixed layout keeps sticky date/actions aligned with headers when scrolling. */
+/** OT admin: fixed layout; min-width is for in-wrapper horizontal scroll, not page width. */
 export const overtimeAdminTableClass = cn(
-  'w-full min-w-0 border-collapse text-[12px] table-fixed',
-  'min-w-[86rem]',
+  'w-full min-w-[68rem] border-collapse text-[12px] table-fixed',
   'request-module-table',
 )
 
@@ -166,13 +165,15 @@ export const requestModuleActionsWrapClass =
 export const requestModuleActionsWrapRowClass =
   'flex w-full max-w-full flex-nowrap items-center justify-end gap-1 overflow-hidden'
 
-/** Wide request tables (preview + many columns): scroll horizontally instead of squashing cells. */
-export const requestModuleTableScrollWrapClass =
-  'min-w-0 overflow-x-auto overscroll-x-contain'
+/** Wide request tables (preview + many columns): scroll inside viewport — never grow the page. */
+export const requestModuleTableViewportClass =
+  'w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain [scrollbar-gutter:stable]'
+
+export const requestModuleTableScrollWrapClass = requestModuleTableViewportClass
 
 export const requestModuleOtAdminTableScrollClass = cn(
-  requestModuleTableScrollWrapClass,
-  'scroll-ps-1 scroll-pe-[11rem] [scrollbar-gutter:stable]',
+  requestModuleTableViewportClass,
+  'scroll-ps-1',
 )
 
 export function requestModuleRowClass(rowIdx, extra = '') {

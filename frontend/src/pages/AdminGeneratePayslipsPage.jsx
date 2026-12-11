@@ -23,6 +23,7 @@ import {
   getPayrollRunCompanyPayrollReportXlsxBlob,
   getPayrollRunCompanyPayrollDeductionsPdfBlob,
   getPayrollRunCompanyPayrollDeductionsXlsxBlob,
+  getPayrollRunCompanyRefundListXlsxBlob,
   getBankPayrollExportXlsxBlobByCutoff,
   getBankPayrollExportCsvBlobByCutoff,
   getBankPayrollExportPdfBlobByCutoff,
@@ -442,6 +443,7 @@ export default function AdminGeneratePayslipsPage() {
   const [payrollDeductionsDownloadingBatchId, setPayrollDeductionsDownloadingBatchId] = useState(null)
   const [payrollReportExcelDownloadingBatchId, setPayrollReportExcelDownloadingBatchId] = useState(null)
   const [payrollDeductionsExcelDownloadingBatchId, setPayrollDeductionsExcelDownloadingBatchId] = useState(null)
+  const [refundListDownloadingKey, setRefundListDownloadingKey] = useState(null)
   const [bankPayrollExportDownloadingFormat, setBankPayrollExportDownloadingFormat] = useState(null)
   const [bankExportDialogOpen, setBankExportDialogOpen] = useState(false)
   const [bankExportCutoffOptions, setBankExportCutoffOptions] = useState([])
@@ -1266,6 +1268,35 @@ export default function AdminGeneratePayslipsPage() {
       })
     } finally {
       setPayrollDeductionsExcelDownloadingBatchId(null)
+    }
+  }
+
+  const handleDownloadRefundListExcel = async (row, type) => {
+    const id = row?.payroll_batch_run_id
+    const companyId = Number(row?.company_id || 0)
+    const key = `${id}:${type}`
+    if (id == null || companyId <= 0 || refundListDownloadingKey != null) return
+    if (String(row?.batch_run_status || '').toLowerCase() !== 'finalized') return
+    if (!canBulkDownloadPayslipZip) return
+
+    setRefundListDownloadingKey(key)
+    try {
+      const blob = await getPayrollRunCompanyRefundListXlsxBlob(id, companyId, type)
+      const companyName = String(row?.company_name || 'company').replace(/[^\w-]+/g, '_')
+      const typeLabel = type === 'basic_pay' ? 'Basic_Pay' : 'Non_Basic_Pay'
+      savePdfBlob(blob, `Refund_List_${typeLabel}_${companyName}_Run_${id}.xlsx`)
+      toast({
+        title: `${type === 'basic_pay' ? 'Basic Pay' : 'Non-Basic Pay'} refund list downloaded`,
+        description: 'Your spreadsheet download has started.',
+      })
+    } catch (error) {
+      toast({
+        title: 'Refund list download failed',
+        description: error.message || 'Could not download this payroll refund list.',
+        variant: 'destructive',
+      })
+    } finally {
+      setRefundListDownloadingKey(null)
     }
   }
 
@@ -2319,12 +2350,14 @@ export default function AdminGeneratePayslipsPage() {
                       const showBulkPdf = batchFinalized && canBulkDownloadPayslipZip
                       const showPayrollReportPdf = showBulkPdf && (isDedicatedRow || Number(r.company_id || 0) > 0)
                       const showCompanyExcelDownloads = showPayrollReportPdf && (rowModule === 'regular' ? Number(r.company_id || 0) > 0 : rowModule === 'consultant')
+                      const showRefundListDownloads = showCompanyExcelDownloads && Number(r.company_id || 0) > 0
                       const downloadsBusy =
                         bulkDownloadingBatchId === r.payroll_batch_run_id ||
                         payrollReportDownloadingBatchId === r.payroll_batch_run_id ||
                         payrollReportExcelDownloadingBatchId === r.payroll_batch_run_id ||
                         payrollDeductionsDownloadingBatchId === r.payroll_batch_run_id ||
-                        payrollDeductionsExcelDownloadingBatchId === r.payroll_batch_run_id
+                        payrollDeductionsExcelDownloadingBatchId === r.payroll_batch_run_id ||
+                        refundListDownloadingKey?.startsWith(`${r.payroll_batch_run_id}:`)
                       return (
                         <TableRow
                           key={key}
@@ -2482,6 +2515,32 @@ export default function AdminGeneratePayslipsPage() {
                                           <FileSpreadsheet className="mr-2 h-4 w-4" />
                                         )}
                                         Deductions Excel
+                                      </DropdownMenuItem>
+                                    )}
+                                    {showRefundListDownloads && (
+                                      <DropdownMenuItem
+                                        disabled={refundListDownloadingKey != null}
+                                        onSelect={() => handleDownloadRefundListExcel(r, 'basic_pay')}
+                                      >
+                                        {refundListDownloadingKey === `${r.payroll_batch_run_id}:basic_pay` ? (
+                                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                        ) : (
+                                          <FileSpreadsheet className="mr-2 h-4 w-4" />
+                                        )}
+                                        Basic Pay Refund List (Excel)
+                                      </DropdownMenuItem>
+                                    )}
+                                    {showRefundListDownloads && (
+                                      <DropdownMenuItem
+                                        disabled={refundListDownloadingKey != null}
+                                        onSelect={() => handleDownloadRefundListExcel(r, 'non_basic_pay')}
+                                      >
+                                        {refundListDownloadingKey === `${r.payroll_batch_run_id}:non_basic_pay` ? (
+                                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                        ) : (
+                                          <FileSpreadsheet className="mr-2 h-4 w-4" />
+                                        )}
+                                        Non-Basic Pay Refund List (Excel)
                                       </DropdownMenuItem>
                                     )}
                                   </DropdownMenuContent>

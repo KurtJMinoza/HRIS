@@ -11,6 +11,7 @@ use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
@@ -87,6 +88,12 @@ class PayrollReportService
     public function excelForRunCompany(PayrollBatchRun $run, Company $company, User $actor, bool $deductionOnly = false): array
     {
         $payload = $this->buildReportPayload($run, $company, $actor, $deductionOnly);
+        if (! $deductionOnly) {
+            $payload = $this->expandOtherExcelColumns($payload);
+            $payload = $this->removeDeductionColumnsFromPayrollExcel($payload);
+            $payload = $this->appendIncorrectLeavePayRefundColumn($payload);
+            $payload = $this->appendRefundTotalColumns($payload);
+        }
         $columns = $payload['columns'];
         $rows = $payload['rows'];
         $totals = $payload['totals'];
@@ -106,6 +113,12 @@ class PayrollReportService
     public function excelForRun(PayrollBatchRun $run, User $actor, bool $deductionOnly = false): array
     {
         $payload = $this->buildReportPayloadForRun($run, $actor, $deductionOnly);
+        if (! $deductionOnly) {
+            $payload = $this->expandOtherExcelColumns($payload);
+            $payload = $this->removeDeductionColumnsFromPayrollExcel($payload);
+            $payload = $this->appendIncorrectLeavePayRefundColumn($payload);
+            $payload = $this->appendRefundTotalColumns($payload);
+        }
         $columns = $payload['columns'];
         $rows = $payload['rows'];
         $totals = $payload['totals'];
@@ -115,6 +128,302 @@ class PayrollReportService
             'employee_count' => count($rows),
             'write' => $this->excelWriteClosure($columns, $rows, $totals, $deductionOnly),
         ];
+    }
+
+    /**
+     * Build a company/run-specific workbook listing each refund applied to that finalized payroll.
+     * Type is `basic_pay` or `non_basic_pay`; non-basic includes every reason outside the Basic Pay set.
+     *
+     * @return array{filename:string, employee_count:int, refund_count:int, write:callable(): void}
+     */
+    public function excelRefundListForRunCompany(PayrollBatchRun $run, Company $company, string $type): array
+    {
+        if (! in_array($type, ['basic_pay', 'non_basic_pay'], true)) {
+            throw new \InvalidArgumentException('Unknown refund list type.');
+        }
+        if ((string) $run->status !== PayrollBatchRun::STATUS_FINALIZED) {
+            throw new \RuntimeException('Refund lists are only available for finalized payroll runs.');
+        }
+
+        $payslips = $this->finalizedPayslipsForRunCompany($run, $company);
+        if ($payslips->isEmpty()) {
+            throw new \RuntimeException('No finalized payslips were found for this company and payroll run.');
+        }
+        $employeeIds = $payslips->pluck('user_id')->map(fn ($id): int => (int) $id)->unique()->values();
+        $appliedRefundIds = $payslips->flatMap(function (Payslip $payslip): array {
+            $snapshot = is_array($payslip->snapshot)
+                ? $payslip->snapshot
+                : (is_string($payslip->snapshot) ? json_decode($payslip->snapshot, true) : []);
+            $summary = is_array($snapshot['summary'] ?? null) ? $snapshot['summary'] : [];
+            $ids = [];
+            foreach ([
+                $summary['payroll_adjustment_lines'] ?? [],
+                $summary['payslip_earning_lines'] ?? [],
+                $summary['payslip_deduction_lines'] ?? [],
+                $summary['payslip_custom_deduction_lines'] ?? [],
+            ] as $lines) {
+                foreach (is_array($lines) ? $lines : [] as $line) {
+                    if (! is_array($line) || ! $this->payslipService->isPayrollAdjustmentRefundLine($line)) {
+                        continue;
+                    }
+                    $id = (int) data_get($line, 'refund_request_id', data_get($line, 'metadata.refund_request_id', 0));
+                    if ($id > 0) {
+                        $ids[] = $id;
+                    }
+                }
+            }
+
+            return $ids;
+        })->unique()->values();
+
+        $refundQuery = RefundRequest::query()
+            ->with(['employee:id,first_name,middle_name,last_name,suffix,employee_code'])
+            ->whereIn('employee_id', $employeeIds);
+        if ($appliedRefundIds->isNotEmpty()) {
+            $refundQuery->whereIn('id', $appliedRefundIds);
+        } else {
+            // Legacy finalized snapshots may predate embedded adjustment IDs; use the settlement link.
+            $refundQuery->where('processed_batch_run_id', (int) $run->id)
+                ->where('status', RefundRequest::STATUS_PROCESSED);
+        }
+
+        $refunds = $refundQuery
+            ->orderBy('affected_date')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (RefundRequest $refund): bool => $type === 'basic_pay'
+                ? RefundRequest::isBasicPayConnectedRefundReason($refund->reason)
+                : ! RefundRequest::isBasicPayConnectedRefundReason($refund->reason))
+            ->sortBy(fn (RefundRequest $refund): string => implode('|', [
+                mb_strtolower((string) ($refund->employee?->last_name ?? '')),
+                mb_strtolower((string) ($refund->employee?->first_name ?? '')),
+                mb_strtolower((string) ($refund->employee?->middle_name ?? '')),
+                $refund->affected_date?->toDateString() ?? '',
+                str_pad((string) $refund->id, 12, '0', STR_PAD_LEFT),
+            ]))
+            ->values();
+
+        $isBasicPay = $type === 'basic_pay';
+        $sheetTitle = $isBasicPay ? 'Basic Pay Refunds' : 'Non-Basic Refunds';
+        $filename = Str::slug($company->name, '_').'_'.($isBasicPay ? 'BASIC_PAY' : 'NON_BASIC_PAY')
+            .'_REFUND_LIST_Run_'.$run->id.'.xlsx';
+        $rows = $refunds->map(function (RefundRequest $refund) use ($company): array {
+            $employee = $refund->employee;
+            $name = $employee
+                ? trim(implode(' ', array_filter([
+                    $employee->first_name,
+                    $employee->middle_name,
+                    $employee->last_name,
+                    $employee->suffix,
+                ])))
+                : 'Unknown employee';
+
+            return [
+                $refund->refund_number,
+                (string) ($employee?->employee_code ?? ''),
+                $name,
+                $company->name,
+                $refund->reasonLabel(),
+                (string) ($refund->reason_notes ?? ''),
+                $refund->directionLabel(),
+                $refund->affected_date?->toDateString() ?? '',
+                $refund->cutoff_start_date?->toDateString() ?? '',
+                $refund->cutoff_end_date?->toDateString() ?? '',
+                (float) $refund->refund_amount,
+                $refund->statusLabel(),
+            ];
+        })->all();
+
+        $write = static function () use ($rows, $sheetTitle, $refunds): void {
+            $spreadsheet = new Spreadsheet;
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle($sheetTitle);
+            $headers = ['Refund #', 'Employee ID', 'Full Name', 'Company', 'Refund Reason', 'Reason Notes', 'Direction', 'Affected Date', 'Cutoff Start', 'Cutoff End', 'Total Refund', 'Status'];
+            $sheet->fromArray($headers, null, 'A1');
+
+            $row = 2;
+            foreach ($rows as $values) {
+                $sheet->fromArray($values, null, 'A'.$row);
+                $row++;
+            }
+            $totalRow = $row;
+            $sheet->setCellValue('A'.$totalRow, 'Total');
+            $sheet->setCellValue('K'.$totalRow, round((float) $refunds->sum('refund_amount'), 2));
+
+            (new Xlsx($spreadsheet))->save('php://output');
+            $spreadsheet->disconnectWorksheets();
+        };
+
+        return [
+            'filename' => $filename,
+            'employee_count' => $refunds->pluck('employee_id')->unique()->count(),
+            'refund_count' => $refunds->count(),
+            'write' => $write,
+        ];
+    }
+
+    /** Add the Basic Pay and non-Basic Pay refund totals to Excel only. */
+    private function appendRefundTotalColumns(array $payload): array
+    {
+        $newColumns = [
+            ['key' => 'basic_pay_refund_total', 'label' => 'Basic Pay Refund / Recovery', 'group' => 'Totals', 'class' => 'num'],
+            ['key' => 'non_basic_pay_refund_total', 'label' => 'Non-Basic Pay Refund / Recovery', 'group' => 'Totals', 'class' => 'num'],
+        ];
+        $columns = $payload['columns'] ?? [];
+        $netPayIndex = array_search('net_pay', array_column($columns, 'key'), true);
+        array_splice($columns, $netPayIndex === false ? count($columns) : $netPayIndex + 1, 0, $newColumns);
+
+        $rows = $payload['rows'] ?? [];
+        $totals = $payload['totals'] ?? [];
+        foreach (['basic_pay_refund_total', 'non_basic_pay_refund_total'] as $key) {
+            $totals[$key] = round(collect($rows)->sum(fn (array $row): float => (float) ($row[$key] ?? 0)), 2);
+        }
+
+        $payload['columns'] = $columns;
+        $payload['totals'] = $totals;
+
+        return $payload;
+    }
+
+    /** Show the leave-pay refund detail beside the Basic Pay breakdown in the Payroll Excel. */
+    private function appendIncorrectLeavePayRefundColumn(array $payload): array
+    {
+        $rows = $payload['rows'] ?? [];
+        $amount = round(collect($rows)->sum(
+            fn (array $row): float => (float) ($row['incorrect_leave_pay_refund'] ?? 0),
+        ), 2);
+        if ($amount <= 0.004) {
+            return $payload;
+        }
+
+        $columns = $payload['columns'] ?? [];
+        $basicPayIndex = array_search('regular_basic_pay', array_column($columns, 'key'), true);
+        $column = [
+            'key' => 'incorrect_leave_pay_refund',
+            'label' => 'Refund - Incorrect Leave Pay',
+            'subtitle' => 'Included in Basic Pay',
+            'group' => 'Earnings',
+            'class' => 'num earnings',
+        ];
+        array_splice($columns, $basicPayIndex === false ? count($columns) : $basicPayIndex, 0, [$column]);
+
+        $totals = $payload['totals'] ?? [];
+        $totals['incorrect_leave_pay_refund'] = $amount;
+        $payload['columns'] = $columns;
+        $payload['totals'] = $totals;
+
+        return $payload;
+    }
+
+    /** Keep deduction details in the dedicated Deductions export, not the standard Payroll Excel. */
+    private function removeDeductionColumnsFromPayrollExcel(array $payload): array
+    {
+        $deductionKeys = ['sss', 'philhealth', 'pagibig', 'withholding_tax', 'other_deductions', 'total_deductions'];
+        $payload['columns'] = array_values(array_filter(
+            $payload['columns'] ?? [],
+            static function (array $column) use ($deductionKeys): bool {
+                $key = strtolower(trim((string) ($column['key'] ?? '')));
+                $group = strtolower(trim((string) ($column['group'] ?? '')));
+                $class = strtolower(trim((string) ($column['class'] ?? '')));
+
+                return ! in_array($key, $deductionKeys, true)
+                    && ! str_contains($group, 'deduction')
+                    && ! preg_match('/(?:^|\\s)deductions?(?:\\s|$)/', $class);
+            },
+        ));
+
+        return $payload;
+    }
+
+    /** Replace generic Other columns in Excel with columns named from the actual payslip lines. */
+    private function expandOtherExcelColumns(array $payload): array
+    {
+        $rows = $payload['rows'] ?? [];
+        $earningLabels = [];
+        $deductionLabels = [];
+
+        foreach ($rows as &$row) {
+            $row['other_earning_details'] = is_array($row['other_earning_details'] ?? null)
+                ? $row['other_earning_details']
+                : [];
+            $row['other_earning_detail_labels'] = is_array($row['other_earning_detail_labels'] ?? null)
+                ? $row['other_earning_detail_labels']
+                : [];
+            $row['other_deduction_details'] = is_array($row['other_deduction_details'] ?? null)
+                ? $row['other_deduction_details']
+                : [];
+            $row['other_deduction_detail_labels'] = is_array($row['other_deduction_detail_labels'] ?? null)
+                ? $row['other_deduction_detail_labels']
+                : [];
+
+            $this->fillDetailAmountGap(
+                $row['other_earning_details'],
+                $row['other_earning_detail_labels'],
+                'other_earning_unclassified',
+                'Unclassified payroll earning',
+                (float) ($row['other_earnings'] ?? 0),
+            );
+            $this->fillDetailAmountGap(
+                $row['other_deduction_details'],
+                $row['other_deduction_detail_labels'],
+                'other_deduction_unclassified',
+                'Unclassified payroll deduction',
+                (float) ($row['other_deductions'] ?? 0),
+            );
+
+            foreach ($row['other_earning_detail_labels'] as $key => $label) {
+                $earningLabels[$key] ??= $label;
+                $row[$key] = round((float) ($row['other_earning_details'][$key] ?? 0), 2);
+            }
+            foreach ($row['other_deduction_detail_labels'] as $key => $label) {
+                $deductionLabels[$key] ??= $label;
+                $row[$key] = round((float) ($row['other_deduction_details'][$key] ?? 0), 2);
+            }
+        }
+        unset($row);
+
+        $earningColumns = [];
+        foreach ($earningLabels as $key => $label) {
+            $earningColumns[] = ['key' => $key, 'label' => $label, 'group' => 'Earnings', 'class' => 'num earnings'];
+        }
+        $deductionColumns = [];
+        foreach ($deductionLabels as $key => $label) {
+            $deductionColumns[] = ['key' => $key, 'label' => $label, 'group' => 'Deductions', 'class' => 'num deductions'];
+        }
+
+        $columns = [];
+        foreach ($payload['columns'] ?? [] as $column) {
+            if (($column['key'] ?? null) === 'other_earnings') {
+                array_push($columns, ...$earningColumns);
+            } elseif (($column['key'] ?? null) === 'other_deductions') {
+                array_push($columns, ...$deductionColumns);
+            } else {
+                $columns[] = $column;
+            }
+        }
+
+        $totals = $payload['totals'] ?? [];
+        foreach (array_keys($earningLabels + $deductionLabels) as $key) {
+            $totals[$key] = round(collect($rows)->sum(fn (array $row): float => (float) ($row[$key] ?? 0)), 2);
+        }
+
+        $payload['rows'] = $rows;
+        $payload['columns'] = $columns;
+        $payload['totals'] = $totals;
+
+        return $payload;
+    }
+
+    /** Preserve each existing Other total if a frozen line has no usable description. */
+    private function fillDetailAmountGap(array &$amounts, array &$labels, string $key, string $label, float $expected): void
+    {
+        $expected = round(max(0.0, $expected), 2);
+        $actual = round(array_sum(array_map(static fn ($amount): float => (float) $amount, $amounts)), 2);
+        $gap = round($expected - $actual, 2);
+        if ($gap > 0.004) {
+            $amounts[$key] = round(($amounts[$key] ?? 0.0) + $gap, 2);
+            $labels[$key] = $label;
+        }
     }
 
     /**
@@ -564,6 +873,7 @@ class PayrollReportService
             $this->lineList($summary['payslip_deduction_lines'] ?? []),
             $this->lineList($summary['payslip_custom_deduction_lines'] ?? [])
         ));
+        $refundTotals = $this->refundTotalsByBasicPayConnection($earningLines, $deductionLines);
 
         $earnings = [
             'regular_basic_pay' => 0.0,
@@ -581,12 +891,15 @@ class PayrollReportService
         $dailyRate = (float) ($summary['daily_rate'] ?? ($snapshot['daily_rate'] ?? 0));
         $refundBucketTotals = [
             'regular_basic_pay' => 0.0,
+            'basic_pay_leave_refund' => 0.0,
             'holiday_pay' => 0.0,
             'overtime_pay' => 0.0,
             'night_differential' => 0.0,
             'paid_leave' => 0.0,
             'other_earnings' => 0.0,
         ];
+        $otherEarningDetails = [];
+        $otherEarningDetailLabels = [];
         foreach ($rawEarningLines as $line) {
             $amount = $this->lineAmount($line);
             if ($amount <= 0.0) {
@@ -608,9 +921,17 @@ class PayrollReportService
                 || $this->payslipService->isRestDayWorkedPremiumLine($line)) {
                 $split = $this->payslipService->resolveWorkedHolidayDisplaySplit($line, $dailyRate);
                 if ($this->reportThirtyPercentPremiumLine($line)) {
-                    $otherPremiumPay += $split['premium'] > 0.0001 ? $split['premium'] : $amount;
+                    $premium = $split['premium'] > 0.0001 ? $split['premium'] : $amount;
+                    $otherPremiumPay += $premium;
+                    if (! $this->payslipService->isPayrollAdjustmentRefundLine($line)) {
+                        $this->accumulateOtherEarningDetail($otherEarningDetails, $otherEarningDetailLabels, $line, $premium);
+                    }
                 } else {
-                    $workedHolidayPremium += $split['premium'] > 0.0001 ? $split['premium'] : $amount;
+                    $premium = $split['premium'] > 0.0001 ? $split['premium'] : $amount;
+                    $workedHolidayPremium += $premium;
+                    if (! $this->payslipService->isPayrollAdjustmentRefundLine($line)) {
+                        $this->accumulateOtherEarningDetail($otherEarningDetails, $otherEarningDetailLabels, $line, $premium);
+                    }
                 }
                 if ($workedHolidayBase <= 0.0001 && $split['rolls_base_into_regular']) {
                     $workedHolidayBase += $split['base'];
@@ -626,11 +947,16 @@ class PayrollReportService
                 if (! $this->payslipService->refundLineCountsTowardDisplayGross($line, $summary)) {
                     continue;
                 }
-                if (! $this->refundLineIncludedInFrozenPayslipGross($payslip, $earningLines, $summary, $line)) {
+                $isBasicPayLeaveRefund = $this->isBasicPayLeaveRefundLine($line);
+                if (! $isBasicPayLeaveRefund
+                    && ! $this->refundLineIncludedInFrozenPayslipGross($payslip, $earningLines, $summary, $line)) {
                     continue;
                 }
                 $bucket = $this->refundEarningBucket($line);
                 $refundBucketTotals[$bucket] = round($refundBucketTotals[$bucket] + $amount, 2);
+                if (in_array($bucket, ['other_earnings', 'holiday_pay'], true)) {
+                    $this->accumulateOtherEarningDetail($otherEarningDetails, $otherEarningDetailLabels, $line, $amount);
+                }
 
                 continue;
             }
@@ -642,7 +968,11 @@ class PayrollReportService
                 || $this->payslipService->isRestDayWorkedPremiumLine($line)) {
                 continue;
             }
-            $earnings[$this->earningBucket($line)] += $amount;
+            $bucket = $this->earningBucket($line);
+            $earnings[$bucket] += $amount;
+            if ($bucket === 'other_earnings') {
+                $this->accumulateOtherEarningDetail($otherEarningDetails, $otherEarningDetailLabels, $line, $amount);
+            }
         }
         $reportMetrics = $this->metricsExcludingRefundAdjustments($metrics, $earningLines);
         $categoryTotals = is_array($reportMetrics['category_totals'] ?? null)
@@ -659,13 +989,14 @@ class PayrollReportService
         );
         $leaveWithPay = (float) $leaveAmounts['breakdown'];
         $attendanceRefund = round((float) ($refundBucketTotals['regular_basic_pay'] ?? 0), 2);
+        $basicPayLeaveRefund = round((float) ($refundBucketTotals['basic_pay_leave_refund'] ?? 0), 2);
 
         $rollupReportBasicPay = $this->usesPayrollReportV2BasicPayRollup($payslip, $snapshot);
         if ($isConsultant) {
             $baseBasicPay = $this->payslipService->consultantBasicPayAmountForDisplay($summary, $snapshot);
             $earnings['regular_basic_pay'] = $rollupReportBasicPay
-                ? round($baseBasicPay + $attendanceRefund + $leaveWithPay, 2)
-                : round($baseBasicPay, 2);
+                ? round($baseBasicPay + $attendanceRefund + $leaveWithPay + $basicPayLeaveRefund, 2)
+                : round($baseBasicPay + $basicPayLeaveRefund, 2);
         } else {
             $baseBasicPay = round(
                 $this->regularBasicPayForReport(
@@ -680,8 +1011,8 @@ class PayrollReportService
                 2
             );
             $earnings['regular_basic_pay'] = $rollupReportBasicPay
-                ? round($baseBasicPay + $attendanceRefund + $leaveWithPay, 2)
-                : round($baseBasicPay, 2);
+                ? round($baseBasicPay + $attendanceRefund + $leaveWithPay + $basicPayLeaveRefund, 2)
+                : round($baseBasicPay + $basicPayLeaveRefund, 2);
         }
         $earnings['holiday_pay'] = round(max(0.0, $workedHolidayPremium + $refundBucketTotals['holiday_pay']), 2);
         $earnings['overtime_pay'] = round(
@@ -720,6 +1051,7 @@ class PayrollReportService
             $deductions[$this->deductionBucket($line)] += $amount;
         }
         $detailedDeductions = $this->detailedDeductionAmounts($deductionLines);
+        $otherDeductionDetails = $this->detailedOtherDeductionAmounts($deductionLines);
 
         $name = $employee instanceof User
             ? $employee->display_name
@@ -761,10 +1093,50 @@ class PayrollReportService
                 : ($this->payslipService->regularPayAttendanceLabel($attendanceSummary) ?? '—'),
             'deduction_details' => $detailedDeductions['amounts'],
             'deduction_detail_labels' => $detailedDeductions['labels'],
+            'other_earning_details' => $otherEarningDetails,
+            'other_earning_detail_labels' => $otherEarningDetailLabels,
+            'other_deduction_details' => $otherDeductionDetails['amounts'],
+            'other_deduction_detail_labels' => $otherDeductionDetails['labels'],
             'gross_earnings' => $grossEarnings,
             'total_deductions' => $totalDeductions,
             'net_pay' => $netPay,
+            'incorrect_leave_pay_refund' => $basicPayLeaveRefund,
+            'basic_pay_refund_total' => $refundTotals['basic_pay'],
+            'non_basic_pay_refund_total' => $refundTotals['non_basic_pay'],
         ]);
+    }
+
+    /**
+     * Sum actual refund adjustments from the frozen payslip lines. Earning refunds are positive;
+     * payroll recoveries are negative in the report so the figures show each type's net effect.
+     *
+     * @param  list<array<string, mixed>>  $earningLines
+     * @param  list<array<string, mixed>>  $deductionLines
+     * @return array{basic_pay:float,non_basic_pay:float}
+     */
+    private function refundTotalsByBasicPayConnection(array $earningLines, array $deductionLines): array
+    {
+        $totals = ['basic_pay' => 0.0, 'non_basic_pay' => 0.0];
+        foreach ([[$earningLines, 1.0], [$deductionLines, -1.0]] as [$lines, $sign]) {
+            foreach ($lines as $line) {
+                if (! $this->payslipService->isPayrollAdjustmentRefundLine($line)) {
+                    continue;
+                }
+                $reason = $this->refundReasonFromLine($line);
+                $isBasicPay = RefundRequest::isBasicPayConnectedRefundReason($reason);
+                if (! $isBasicPay && $reason === null) {
+                    $source = strtolower(trim((string) ($line['source'] ?? $line['category'] ?? '')));
+                    $component = strtolower(trim((string) ($line['component_code'] ?? $line['key'] ?? '')));
+                    $isBasicPay = in_array($source, ['basic_pay', 'paid_leave'], true)
+                        || str_contains($component, 'refund_basic_pay')
+                        || str_contains($component, 'refund_leave');
+                }
+                $bucket = $isBasicPay ? 'basic_pay' : 'non_basic_pay';
+                $totals[$bucket] = round($totals[$bucket] + ($sign * $this->lineAmount($line)), 2);
+            }
+        }
+
+        return $totals;
     }
 
     /**
@@ -829,23 +1201,81 @@ class PayrollReportService
         ];
     }
 
+    /** @return array{amounts:array<string,float>,labels:array<string,string>} */
+    private function detailedOtherDeductionAmounts(array $lines): array
+    {
+        $amounts = [];
+        $labels = [];
+        foreach ($lines as $line) {
+            $amount = $this->lineAmount($line);
+            if ($amount <= 0.0 || $this->deductionBucket($line) !== 'other_deductions') {
+                continue;
+            }
+            $this->accumulateDetailedReportAmount($amounts, $labels, 'other_deduction', $this->deductionDetailLabel($line), $amount);
+        }
+
+        return ['amounts' => $amounts, 'labels' => $labels];
+    }
+
+    /** @param array<string,float> $amounts @param array<string,string> $labels */
+    private function accumulateOtherEarningDetail(array &$amounts, array &$labels, array $line, float $amount): void
+    {
+        $label = $this->earningDetailLabel($line);
+        $this->accumulateDetailedReportAmount($amounts, $labels, 'other_earning', $label, $amount);
+    }
+
+    /** @param array<string,float> $amounts @param array<string,string> $labels */
+    private function accumulateDetailedReportAmount(
+        array &$amounts,
+        array &$labels,
+        string $prefix,
+        string $label,
+        float $amount,
+    ): void {
+        if ($amount <= 0.0) {
+            return;
+        }
+        $label = trim($label) !== '' ? trim($label) : 'Unclassified payroll item';
+        $slug = Str::slug($label, '_');
+        $key = $prefix.'_'.($slug !== '' ? $slug : 'unclassified');
+        $amounts[$key] = round(($amounts[$key] ?? 0.0) + $amount, 2);
+        $labels[$key] ??= $label;
+    }
+
+    /** @param array<string,mixed> $line */
+    private function earningDetailLabel(array $line): string
+    {
+        $genericLabels = ['other', 'other earning', 'other earnings', 'earning', 'payroll adjustment'];
+        foreach (['label', 'name', 'component_name', 'description', 'component_code', 'code', 'key'] as $field) {
+            $label = trim((string) ($line[$field] ?? ''));
+            $label = trim((string) preg_replace('/\s*\(employee\)\s*/i', '', $label));
+            $label = trim((string) preg_replace('/\s*\(Remaining:.*$/i', '', $label));
+            if ($label !== '' && ! in_array(mb_strtolower($label), $genericLabels, true)) {
+                return $label;
+            }
+        }
+
+        return 'Unclassified payroll earning';
+    }
+
     /**
      * @param  array<string, mixed>  $line
      */
     private function deductionDetailLabel(array $line): string
     {
+        $genericLabels = ['other', 'other deduction', 'other deductions', 'deduction', 'payroll deduction'];
         foreach (['label', 'name', 'component_name', 'description', 'component_code', 'code', 'key'] as $field) {
             $label = trim((string) ($line[$field] ?? ''));
             if ($label !== '') {
                 $label = trim((string) preg_replace('/\s*\(employee\)\s*/i', '', $label));
                 $label = trim((string) preg_replace('/\s*\(Remaining:.*$/i', '', $label));
-                if ($label !== '') {
+                if ($label !== '' && ! in_array(mb_strtolower($label), $genericLabels, true)) {
                     return $label;
                 }
             }
         }
 
-        return 'Deduction';
+        return 'Unclassified payroll deduction';
     }
 
     /**
@@ -1071,6 +1501,10 @@ class PayrollReportService
      */
     private function refundEarningBucket(array $line): string
     {
+        if ($this->isBasicPayLeaveRefundLine($line)) {
+            return 'basic_pay_leave_refund';
+        }
+
         if ($this->refundRoutesToBasicPayReport($line)) {
             return 'regular_basic_pay';
         }
@@ -1108,6 +1542,23 @@ class PayrollReportService
         }
 
         return 'other_earnings';
+    }
+
+    /** Incorrect Leave Pay is Basic Pay connected, including older payslip lines without a reason slug. */
+    private function isBasicPayLeaveRefundLine(array $line): bool
+    {
+        if ($this->refundReasonFromLine($line) === RefundRequest::REASON_INCORRECT_LEAVE_PAY) {
+            return true;
+        }
+
+        if ($this->refundReasonFromLine($line) !== null) {
+            return false;
+        }
+
+        $source = strtolower(trim((string) ($line['source'] ?? $line['category'] ?? '')));
+        $component = strtolower(trim((string) ($line['component_code'] ?? $line['key'] ?? '')));
+
+        return $source === 'paid_leave' || str_contains($component, 'refund_leave_pay');
     }
 
     /**

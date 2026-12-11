@@ -780,6 +780,12 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/payroll-runs/{id}/company/{companyId}/payroll-deductions-report/xlsx', [PayrollReportController::class, 'downloadDeductionsExcelForRunCompany'])
                 ->whereNumber('id')
                 ->whereNumber('companyId');
+            Route::get('/payroll-runs/{id}/company/{companyId}/refunds/basic-pay/xlsx', [PayrollReportController::class, 'downloadBasicPayRefundListExcel'])
+                ->whereNumber('id')
+                ->whereNumber('companyId');
+            Route::get('/payroll-runs/{id}/company/{companyId}/refunds/non-basic-pay/xlsx', [PayrollReportController::class, 'downloadNonBasicPayRefundListExcel'])
+                ->whereNumber('id')
+                ->whereNumber('companyId');
             Route::get('/bank-payroll-export/cutoffs', [BankPayrollExportController::class, 'cutoffs']);
             Route::get('/bank-payroll-export/{bank}/preview', [BankPayrollExportController::class, 'previewByCutoff'])
                 ->where('bank', '[A-Za-z0-9]+');
@@ -904,6 +910,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::middleware('permission:refunds.view')->group(function () {
             Route::get('/admin/refunds', [RefundController::class, 'index']);
             Route::get('/admin/refunds/counts', [RefundController::class, 'counts']);
+            Route::get('/admin/refunds/export/companies', [RefundController::class, 'nonBasicRefundExportCompanies']);
+            Route::get('/admin/refunds/export/non-basic', [RefundController::class, 'exportNonBasicRefunds']);
             Route::get('/admin/refunds/correction-context', [RefundController::class, 'correctionContext']);
             Route::get('/admin/refunds/{id}', [RefundController::class, 'show'])->whereNumber('id');
         });

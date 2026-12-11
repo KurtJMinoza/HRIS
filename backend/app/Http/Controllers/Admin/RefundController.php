@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Company;
 use App\Models\RefundRequest;
 use App\Models\User;
 use App\Models\LeaveRequest;
@@ -14,6 +15,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -97,6 +103,132 @@ class RefundController extends Controller
         $actor = $request->user();
 
         return response()->json($this->countsByTab($actor));
+    }
+
+    /** Companies with approved or posted non-basic payroll refunds in the current user's scope. */
+    public function nonBasicRefundExportCompanies(Request $request): JsonResponse
+    {
+        $query = RefundRequest::query()
+            ->whereIn('reason', RefundRequest::NON_BASIC_PAYROLL_REFUND_REASONS)
+            ->whereIn('status', [
+                RefundRequest::STATUS_APPROVED,
+                RefundRequest::STATUS_QUEUED_FOR_PAYROLL,
+                RefundRequest::STATUS_PROCESSED,
+            ])
+            ->whereNotNull('company_id');
+        $this->applyDataScope($request->user(), $query);
+
+        $companyIds = $query->distinct()->pluck('company_id');
+        $companies = Company::query()
+            ->whereIn('id', $companyIds)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        return response()->json(['data' => $companies]);
+    }
+
+    /** Export one company's non-basic-pay refunds, using the same scoped approved/posted set as the picker. */
+    public function exportNonBasicRefunds(Request $request)
+    {
+        $validated = $request->validate([
+            'company_id' => ['required', 'integer', 'exists:companies,id'],
+        ]);
+        $company = Company::query()->findOrFail((int) $validated['company_id']);
+
+        $query = RefundRequest::query()
+            ->with(['employee:id,first_name,middle_name,last_name,employee_code'])
+            ->where('company_id', $company->id)
+            ->whereIn('reason', RefundRequest::NON_BASIC_PAYROLL_REFUND_REASONS)
+            ->whereIn('status', [
+                RefundRequest::STATUS_APPROVED,
+                RefundRequest::STATUS_QUEUED_FOR_PAYROLL,
+                RefundRequest::STATUS_PROCESSED,
+            ])
+            ->orderBy('affected_date')
+            ->orderBy('id');
+        $this->applyDataScope($request->user(), $query);
+        $refunds = $query->get();
+
+        if ($refunds->isEmpty()) {
+            return response()->json(['message' => 'No approved or posted non-basic payroll refunds are available for this company.'], 404);
+        }
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Refunds');
+        $sheet->mergeCells('A1:H1');
+        $sheet->setCellValue('A1', 'NON-BASIC PAYROLL REFUNDS');
+        $sheet->mergeCells('A2:H2');
+        $sheet->setCellValue('A2', $company->name);
+        $sheet->mergeCells('A3:H3');
+        $sheet->setCellValue('A3', 'Refunds are posted as separate payroll adjustments and are not included in Basic Pay.');
+        $headers = ['Refund #', 'Employee', 'Reason', 'Direction', 'Affected Date', 'Payroll Cutoff', 'Total Refund', 'Status'];
+        foreach ($headers as $index => $header) {
+            $sheet->setCellValue(chr(65 + $index).'5', $header);
+        }
+
+        $row = 6;
+        foreach ($refunds as $refund) {
+            $employee = $refund->employee;
+            $fullName = $employee
+                ? trim(implode(' ', array_filter([$employee->first_name, $employee->middle_name, $employee->last_name])))
+                : 'Unknown employee';
+            $cutoff = $refund->cutoff_start_date && $refund->cutoff_end_date
+                ? $refund->cutoff_start_date->toDateString().' - '.$refund->cutoff_end_date->toDateString()
+                : '';
+            $sheet->fromArray([
+                $refund->refund_number,
+                $fullName,
+                $refund->reasonLabel(),
+                $refund->directionLabel(),
+                $refund->affected_date?->toDateString(),
+                $cutoff,
+                (float) $refund->refund_amount,
+                $refund->statusLabel(),
+            ], null, 'A'.$row);
+            $row++;
+        }
+
+        $totalRow = $row;
+        $sheet->setCellValue('A'.$totalRow, 'TOTAL REFUND');
+        $sheet->mergeCells('A'.$totalRow.':F'.$totalRow);
+        $sheet->setCellValue('G'.$totalRow, '=SUM(G6:G'.($totalRow - 1).')');
+        $sheet->setCellValue('H'.$totalRow, 'Total records: '.$refunds->count());
+        $sheet->getStyle('A1:H1')->applyFromArray([
+            'font' => ['bold' => true, 'size' => 16, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E87516']],
+            'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
+        ]);
+        $sheet->getStyle('A2:H3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle('A2')->getFont()->setBold(true);
+        $sheet->getStyle('A2')->getFont()->setSize(12);
+        $sheet->getStyle('A3')->getFont()->setItalic(true);
+        $sheet->getStyle('A3')->getFont()->setSize(9);
+        $sheet->getStyle('A3')->getFont()->getColor()->setRGB('666666');
+        $sheet->getStyle('A5:H5')->applyFromArray([
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '252525']],
+            'alignment' => ['vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
+        ]);
+        $sheet->getStyle('A'.$totalRow.':H'.$totalRow)->getFont()->setBold(true);
+        $sheet->getStyle('G6:G'.$totalRow)->getNumberFormat()->setFormatCode('#,##0.00;[Red](#,##0.00)');
+        $sheet->getStyle('A5:H'.$totalRow)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getStyle('A6:H'.($totalRow - 1))->getAlignment()->setWrapText(true);
+        foreach (['A' => 18, 'B' => 30, 'C' => 34, 'D' => 20, 'E' => 16, 'F' => 25, 'G' => 18, 'H' => 22] as $column => $width) {
+            $sheet->getColumnDimension($column)->setWidth($width);
+        }
+        $sheet->freezePane('A6');
+        $sheet->setAutoFilter('A5:H'.($totalRow - 1));
+        $sheet->getPageSetup()->setOrientation(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::ORIENTATION_LANDSCAPE);
+        $sheet->getPageSetup()->setFitToWidth(1)->setFitToHeight(0);
+        $sheet->getPageSetup()->setRowsToRepeatAtTopByStartAndEnd(1, 5);
+        $sheet->getPageMargins()->setTop(0.35)->setBottom(0.35)->setLeft(0.25)->setRight(0.25);
+
+        $filename = Str::slug($company->name, '_').'_NON_BASIC_REFUNDS_'.now()->format('Y-m-d').'.xlsx';
+        return response()->streamDownload(function () use ($spreadsheet): void {
+            (new Xlsx($spreadsheet))->save('php://output');
+            $spreadsheet->disconnectWorksheets();
+        }, $filename, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
     }
 
     public function store(Request $request): JsonResponse
@@ -310,6 +442,12 @@ class RefundController extends Controller
             'cutoff_start_date' => ['nullable', 'date'],
             'cutoff_end_date' => ['nullable', 'date', 'after_or_equal:cutoff_start_date'],
             'direct_refund_amount' => ['nullable', 'numeric', 'not_in:0', 'min:-99999999', 'max:99999999'],
+            'custom_reason_label' => [
+                'nullable',
+                'required_if:reason,'.RefundRequest::REASON_CUSTOM_NON_BASIC_PAYROLL_REFUND,
+                'string',
+                'max:100',
+            ],
             'correction_payload' => ['nullable', 'array'],
             'correction_payload.time_in' => ['nullable', 'date_format:H:i'],
             'correction_payload.time_out' => ['nullable', 'date_format:H:i'],

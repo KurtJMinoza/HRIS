@@ -28,6 +28,7 @@ class RefundPayrollApplicationService
         'holiday_premium_pay' => ['code' => 'refund_holiday_pay', 'label' => 'Holiday Pay Adjustment', 'source' => 'holiday_premium'],
         'paid_leave' => ['code' => 'refund_leave_pay', 'label' => 'Leave Pay Adjustment', 'source' => 'paid_leave'],
         'rest_day_worked_pay' => ['code' => 'refund_rest_day_pay', 'label' => 'Rest Day Pay Adjustment', 'source' => 'rest_day_worked_pay'],
+        'standalone_refund' => ['code' => 'refund_non_basic_payroll', 'label' => 'Payroll Refund', 'source' => 'other_payroll_adjustment'],
     ];
 
     /**
@@ -102,11 +103,16 @@ class RefundPayrollApplicationService
         }
 
         if ($lines === [] && (float) $refund->refund_amount > 0.004) {
-            $map = self::LINE_MAP['regular_pay'];
-            $componentLabel = $this->componentPayslipLabel($refund, 'regular_pay', $map['label']);
+            $componentKey = RefundRequest::isNonBasicPayrollRefundReason($refund->reason)
+                ? 'standalone_refund'
+                : 'regular_pay';
+            $map = self::LINE_MAP[$componentKey];
+            $componentLabel = $this->componentPayslipLabel($refund, $componentKey, $map['label']);
             $amount = round((float) $refund->refund_amount, 2);
             $lines[] = [
-                'component_code' => $map['code'],
+                'component_code' => $isOverpayment && $componentKey === 'standalone_refund'
+                    ? 'payroll_recovery_'.$map['code']
+                    : $map['code'],
                 'label' => $isOverpayment
                     ? 'Payroll Recovery — '.$reasonLabel
                     : $this->payslipLineLabel($componentLabel, $reasonLabel),
@@ -132,6 +138,10 @@ class RefundPayrollApplicationService
             return RefundRequest::attendanceRefundIncludedInBasicPayReason($refund->reason)
                 ? $defaultLabel
                 : 'Payroll Adjustment';
+        }
+
+        if ($componentKey === 'standalone_refund') {
+            return $defaultLabel;
         }
 
         return $defaultLabel;
@@ -514,6 +524,7 @@ class RefundPayrollApplicationService
             'holiday_premium_pay' => 'Holiday Pay',
             'paid_leave' => 'Leave Adjustments',
             'rest_day_worked_pay' => 'Rest Day Worked Pay',
+            'standalone_refund' => 'Non-Basic Payroll Refund',
             default => $key,
         };
     }

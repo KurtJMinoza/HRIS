@@ -33,6 +33,8 @@ class RefundRequest extends Model
 
     public const CATEGORY_OTHER = 'other';
 
+    public const CATEGORY_NON_BASIC_PAYROLL = 'non_basic_payroll';
+
     // Refund reason slugs — mirrored in frontend/src/lib/refundConstants.js
     public const REASON_MISSING_TIME_IN = 'missing_time_in';
 
@@ -68,6 +70,37 @@ class RefundRequest extends Model
 
     public const REASON_OTHER = 'other';
 
+    public const REASON_SALARY_REFUND = 'salary_refund';
+
+    public const REASON_GOVERNMENT_CONTRIBUTION_REFUND = 'government_contribution_refund';
+
+    public const REASON_SSS_REFUND = 'sss_refund';
+
+    public const REASON_PAG_IBIG_REFUND = 'pag_ibig_refund';
+
+    public const REASON_PHILHEALTH_REFUND = 'philhealth_refund';
+
+    public const REASON_WITHHOLDING_TAX_REFUND = 'withholding_tax_refund';
+
+    public const REASON_OTHER_NON_BASIC_PAYROLL_REFUND = 'other_non_basic_payroll_refund';
+
+    public const REASON_MAXICARE_REFUND = 'maxicare_refund';
+
+    public const REASON_CUSTOM_NON_BASIC_PAYROLL_REFUND = 'custom_non_basic_payroll_refund';
+
+    /** Refund reasons that must post as a separate payroll adjustment, never as Basic Pay. */
+    public const NON_BASIC_PAYROLL_REFUND_REASONS = [
+        self::REASON_SALARY_REFUND,
+        self::REASON_GOVERNMENT_CONTRIBUTION_REFUND,
+        self::REASON_SSS_REFUND,
+        self::REASON_PAG_IBIG_REFUND,
+        self::REASON_PHILHEALTH_REFUND,
+        self::REASON_WITHHOLDING_TAX_REFUND,
+        self::REASON_MAXICARE_REFUND,
+        self::REASON_OTHER_NON_BASIC_PAYROLL_REFUND,
+        self::REASON_CUSTOM_NON_BASIC_PAYROLL_REFUND,
+    ];
+
     /** Refund reasons that land in the payroll report Basic Pay column (Excel/PDF). */
     public const BASIC_PAY_REPORT_REASONS = [
         self::REASON_MISSING_TIME_IN,
@@ -75,11 +108,30 @@ class RefundRequest extends Model
         self::REASON_MISSING_ATTENDANCE,
     ];
 
+    /** Refund reasons that are part of Basic Pay, including leave-pay adjustments shown as a Basic Pay breakdown. */
+    public const BASIC_PAY_CONNECTED_REFUND_REASONS = [
+        ...self::BASIC_PAY_REPORT_REASONS,
+        self::REASON_INCORRECT_LEAVE_PAY,
+        self::REASON_INCORRECT_LEAVE_DEDUCTION,
+    ];
+
     /** Attendance refunds already included in Basic Pay (payroll report breakdown column). */
     public static function attendanceRefundIncludedInBasicPayReason(?string $reason): bool
     {
         return $reason !== null
             && in_array($reason, self::BASIC_PAY_REPORT_REASONS, true);
+    }
+
+    public static function isNonBasicPayrollRefundReason(?string $reason): bool
+    {
+        return $reason !== null
+            && in_array($reason, self::NON_BASIC_PAYROLL_REFUND_REASONS, true);
+    }
+
+    public static function isBasicPayConnectedRefundReason(?string $reason): bool
+    {
+        return $reason !== null
+            && in_array($reason, self::BASIC_PAY_CONNECTED_REFUND_REASONS, true);
     }
 
     /** Refund reasons that land in the payroll report Holiday column (Excel/PDF). */
@@ -203,6 +255,15 @@ class RefundRequest extends Model
             ['value' => self::REASON_SCHEDULE_ERROR, 'category' => self::CATEGORY_SCHEDULE, 'label' => 'Schedule Error'],
             ['value' => self::REASON_PAYROLL_COMPUTATION_ERROR, 'category' => self::CATEGORY_PAYROLL_COMPUTATION, 'label' => 'Payroll Computation Error'],
             ['value' => self::REASON_OTHER, 'category' => self::CATEGORY_OTHER, 'label' => 'Other'],
+            ['value' => self::REASON_SALARY_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Salary Refund'],
+            ['value' => self::REASON_GOVERNMENT_CONTRIBUTION_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Government Contribution Refund'],
+            ['value' => self::REASON_SSS_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'SSS Contribution Refund'],
+            ['value' => self::REASON_PAG_IBIG_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Pag-IBIG Contribution Refund'],
+            ['value' => self::REASON_PHILHEALTH_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'PhilHealth Contribution Refund'],
+            ['value' => self::REASON_WITHHOLDING_TAX_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Withholding Tax Refund'],
+            ['value' => self::REASON_OTHER_NON_BASIC_PAYROLL_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Other Non-Basic Payroll Refund'],
+            ['value' => self::REASON_MAXICARE_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Maxicare / HMO Refund'],
+            ['value' => self::REASON_CUSTOM_NON_BASIC_PAYROLL_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Custom Payroll Refund'],
         ];
     }
 
@@ -267,6 +328,13 @@ class RefundRequest extends Model
 
     public function reasonLabel(): string
     {
+        if ($this->reason === self::REASON_CUSTOM_NON_BASIC_PAYROLL_REFUND) {
+            $customLabel = trim((string) ($this->calculation['custom_reason_label'] ?? ''));
+            if ($customLabel !== '') {
+                return $customLabel;
+            }
+        }
+
         foreach (self::reasonOptions() as $option) {
             if ($option['value'] === $this->reason) {
                 return $option['label'];

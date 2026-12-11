@@ -21,6 +21,14 @@ export const REFUND_REASONS = [
   { value: 'schedule_error', category: 'schedule', label: 'Schedule Error' },
   { value: 'payroll_computation_error', category: 'payroll_computation', label: 'Payroll Computation Error' },
   { value: 'other', category: 'other', label: 'Other' },
+  { value: 'salary_refund', category: 'non_basic_payroll', label: 'Salary Refund' },
+  { value: 'government_contribution_refund', category: 'non_basic_payroll', label: 'Government Contribution Refund' },
+  { value: 'sss_refund', category: 'non_basic_payroll', label: 'SSS Contribution Refund' },
+  { value: 'pag_ibig_refund', category: 'non_basic_payroll', label: 'Pag-IBIG Contribution Refund' },
+  { value: 'philhealth_refund', category: 'non_basic_payroll', label: 'PhilHealth Contribution Refund' },
+  { value: 'withholding_tax_refund', category: 'non_basic_payroll', label: 'Withholding Tax Refund' },
+  { value: 'maxicare_refund', category: 'non_basic_payroll', label: 'Maxicare / HMO Refund' },
+  { value: 'custom_non_basic_payroll_refund', category: 'non_basic_payroll', label: 'Custom Payroll Refund' },
 ]
 
 /** Reasons that reference an existing approved leave request. */
@@ -40,8 +48,26 @@ export const BASIC_PAY_REPORT_REASONS = new Set([
   'missing_attendance',
 ])
 
+/** These reasons are posted as separate payroll refund lines and never as Basic Pay. */
+export const NON_BASIC_PAYROLL_REFUND_REASONS = new Set([
+  'salary_refund',
+  'government_contribution_refund',
+  'sss_refund',
+  'pag_ibig_refund',
+  'philhealth_refund',
+  'withholding_tax_refund',
+  'maxicare_refund',
+  'other_non_basic_payroll_refund',
+  'custom_non_basic_payroll_refund',
+])
+
 /** Attendance refunds shown in the breakdown column — already included in Basic Pay. */
 export const ATTENDANCE_REFUND_INCLUDED_IN_BASIC_PAY_REASONS = BASIC_PAY_REPORT_REASONS
+
+export const BASIC_PAY_INCLUDED_REFUND_REASONS = new Set([
+  ...ATTENDANCE_REFUND_INCLUDED_IN_BASIC_PAY_REASONS,
+  'incorrect_leave_pay',
+])
 
 /** Mirrors backend RefundPayrollApplicationService::LINE_MAP display/report routing. */
 export const REFUND_COMPONENT_META = {
@@ -51,6 +77,7 @@ export const REFUND_COMPONENT_META = {
   holiday_premium_pay: { label: 'Holiday Pay', payslipLine: 'Holiday Pay Adjustment', reportColumn: 'Holiday' },
   paid_leave: { label: 'Leave Pay', payslipLine: 'Leave Pay Adjustment', reportColumn: 'Leave' },
   rest_day_worked_pay: { label: 'Rest Day Pay', payslipLine: 'Rest Day Pay Adjustment', reportColumn: 'Holiday' },
+  standalone_refund: { label: 'Non-Basic Payroll Refund', payslipLine: 'Payroll Refund', reportColumn: 'Other' },
 }
 
 export function regularPayRefundPayslipComponentLabel(reasonSlug = '') {
@@ -82,15 +109,26 @@ export function refundReasonSlugFromPayslipLine(line) {
 export function isRefundBasicPayComponentLine(line) {
   const source = String(line?.source || line?.category || '').trim().toLowerCase()
   const component = String(line?.component_code || line?.key || '').trim().toLowerCase()
-  return source === 'basic_pay' || component === 'refund_basic_pay'
+  return source === 'basic_pay'
+    || component === 'refund_basic_pay'
+    || isIncorrectLeavePayRefundLine(line)
 }
 
-/** Mirrors PayslipService::attendanceRefundIncludedInBasicPayAmount — only missing punch reasons roll under Basic Pay. */
+export function isIncorrectLeavePayRefundLine(line) {
+  const reason = refundReasonSlugFromPayslipLine(line)
+  if (reason) return reason === 'incorrect_leave_pay'
+
+  const source = String(line?.source || line?.category || '').trim().toLowerCase()
+  const component = String(line?.component_code || line?.key || '').trim().toLowerCase()
+  return source === 'paid_leave' || component.includes('refund_leave_pay')
+}
+
+/** Payslip display grouping for refund lines included in the Basic Pay amount. */
 export function isAttendanceRefundIncludedInBasicPayLine(line) {
   if (!isRefundBasicPayComponentLine(line)) return false
   const reason = refundReasonSlugFromPayslipLine(line)
   if (reason) {
-    return ATTENDANCE_REFUND_INCLUDED_IN_BASIC_PAY_REASONS.has(reason)
+    return BASIC_PAY_INCLUDED_REFUND_REASONS.has(reason)
   }
   return true
 }
@@ -107,6 +145,9 @@ export function refundComponentPayslipLine(componentKey, reasonLabel = '', reaso
 
 export function refundComponentReportColumn(componentKey, reason = '') {
   const reasonSlug = String(reason || '').trim().toLowerCase()
+  if (reasonSlug === 'incorrect_leave_pay') {
+    return 'Basic Pay'
+  }
   if (BASIC_PAY_REPORT_REASONS.has(reasonSlug)) {
     return 'Basic Pay'
   }

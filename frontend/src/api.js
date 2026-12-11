@@ -3378,6 +3378,20 @@ export async function getPayrollRunCompanyPayrollDeductionsXlsxBlob(batchRunId, 
   return res.blob()
 }
 
+export async function getPayrollRunCompanyRefundListXlsxBlob(batchRunId, companyId, type) {
+  const path = type === 'basic_pay' ? 'basic-pay' : type === 'non_basic_pay' ? 'non-basic-pay' : null
+  if (!path) throw new Error('Choose a valid refund list type')
+  const res = await authenticatedFetch(
+    `/payroll-runs/${encodeURIComponent(String(batchRunId))}/company/${encodeURIComponent(String(companyId))}/refunds/${path}/xlsx`,
+    { timeoutMs: 120000 }
+  )
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.message || 'Failed to download payroll refund list')
+  }
+  return res.blob()
+}
+
 /** List finalized regular-payroll cutoffs available for bank export. */
 export async function getBankPayrollExportCutoffs() {
   const res = await authenticatedFetch('/bank-payroll-export/cutoffs', { timeoutMs: 60000 })
@@ -9497,6 +9511,29 @@ export async function getAdminRefundCounts() {
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.message || 'Failed to load refund counts')
   return data
+}
+
+export async function getAdminNonBasicRefundExportCompanies() {
+  const res = await authenticatedFetch('/admin/refunds/export/companies')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to load refund export companies')
+  return data.data || []
+}
+
+export async function downloadAdminNonBasicRefunds(companyId) {
+  const query = new URLSearchParams({ company_id: String(companyId) })
+  const res = await authenticatedFetch(`/admin/refunds/export/non-basic?${query.toString()}`, { timeoutMs: 120000 })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.message || 'Failed to export refunds')
+  }
+  const blob = await res.blob()
+  const header = res.headers.get('content-disposition') || ''
+  const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(header)
+  const filename = filenameMatch?.[1]
+    ? decodeURIComponent(filenameMatch[1].replace(/"/g, ''))
+    : `company_${companyId}_non_basic_refunds.xlsx`
+  return { blob, filename }
 }
 
 export async function previewAdminRefund(payload) {

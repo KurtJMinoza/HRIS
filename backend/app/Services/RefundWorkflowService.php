@@ -89,6 +89,11 @@ class RefundWorkflowService
 
             $payload = is_array($input['correction_payload'] ?? null) ? $input['correction_payload'] : [];
 
+            $calculation = $this->calculationService->snapshotForPersist($preview);
+            if (($input['reason'] ?? null) === RefundRequest::REASON_CUSTOM_NON_BASIC_PAYROLL_REFUND) {
+                $calculation['custom_reason_label'] = trim((string) ($input['custom_reason_label'] ?? ''));
+            }
+
             $refund->fill([
                 'employee_id' => $employee->id,
                 'company_id' => $employee->getEffectiveCompanyId(),
@@ -103,7 +108,7 @@ class RefundWorkflowService
                 'cutoff_end_date' => $preview['cutoff_end_date'],
                 'original_payroll_batch_run_id' => $preview['original_batch_run_id'],
                 'correction_payload' => $payload,
-                'calculation' => $this->calculationService->snapshotForPersist($preview),
+                'calculation' => $calculation,
                 'original_amount' => $preview['original_amount'],
                 'corrected_amount' => $preview['corrected_amount'],
                 'refund_amount' => abs((float) ($preview['refund_signed_amount'] ?? $preview['refund_amount'])),
