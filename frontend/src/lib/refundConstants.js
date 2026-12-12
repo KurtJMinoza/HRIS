@@ -21,7 +21,7 @@ export const REFUND_REASONS = [
   { value: 'schedule_error', category: 'schedule', label: 'Schedule Error' },
   { value: 'payroll_computation_error', category: 'payroll_computation', label: 'Payroll Computation Error' },
   { value: 'other', category: 'other', label: 'Other' },
-  { value: 'salary_refund', category: 'non_basic_payroll', label: 'Salary Refund' },
+  { value: 'salary_refund', category: 'basic_pay', label: 'Salary Refund' },
   { value: 'government_contribution_refund', category: 'non_basic_payroll', label: 'Government Contribution Refund' },
   { value: 'sss_refund', category: 'non_basic_payroll', label: 'SSS Contribution Refund' },
   { value: 'pag_ibig_refund', category: 'non_basic_payroll', label: 'Pag-IBIG Contribution Refund' },
@@ -50,7 +50,6 @@ export const BASIC_PAY_REPORT_REASONS = new Set([
 
 /** These reasons are posted as separate payroll refund lines and never as Basic Pay. */
 export const NON_BASIC_PAYROLL_REFUND_REASONS = new Set([
-  'salary_refund',
   'government_contribution_refund',
   'sss_refund',
   'pag_ibig_refund',
@@ -67,6 +66,7 @@ export const ATTENDANCE_REFUND_INCLUDED_IN_BASIC_PAY_REASONS = BASIC_PAY_REPORT_
 export const BASIC_PAY_INCLUDED_REFUND_REASONS = new Set([
   ...ATTENDANCE_REFUND_INCLUDED_IN_BASIC_PAY_REASONS,
   'incorrect_leave_pay',
+  'salary_refund',
 ])
 
 /** Mirrors backend RefundPayrollApplicationService::LINE_MAP display/report routing. */
@@ -82,6 +82,7 @@ export const REFUND_COMPONENT_META = {
 
 export function regularPayRefundPayslipComponentLabel(reasonSlug = '') {
   const slug = String(reasonSlug || '').trim().toLowerCase()
+  if (slug === 'salary_refund') return 'Salary Refund'
   if (ATTENDANCE_REFUND_INCLUDED_IN_BASIC_PAY_REASONS.has(slug)) {
     return 'Attendance Refund'
   }

@@ -74,6 +74,10 @@ class RefundPayrollApplicationService
         $lines = [];
 
         foreach ($components as $key => $c) {
+            // Legacy salary refunds were saved as standalone refunds; route them into Basic Pay.
+            $key = $refund->reason === RefundRequest::REASON_SALARY_REFUND && $key === 'standalone_refund'
+                ? 'regular_pay'
+                : $key;
             if (! isset(self::LINE_MAP[$key])) {
                 continue;
             }
@@ -135,6 +139,10 @@ class RefundPayrollApplicationService
     private function componentPayslipLabel(RefundRequest $refund, string $componentKey, string $defaultLabel): string
     {
         if ($componentKey === 'regular_pay') {
+            if ($refund->reason === RefundRequest::REASON_SALARY_REFUND) {
+                return 'Salary Refund';
+            }
+
             return RefundRequest::attendanceRefundIncludedInBasicPayReason($refund->reason)
                 ? $defaultLabel
                 : 'Payroll Adjustment';

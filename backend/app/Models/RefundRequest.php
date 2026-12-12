@@ -35,6 +35,8 @@ class RefundRequest extends Model
 
     public const CATEGORY_NON_BASIC_PAYROLL = 'non_basic_payroll';
 
+    public const CATEGORY_BASIC_PAY = 'basic_pay';
+
     // Refund reason slugs — mirrored in frontend/src/lib/refundConstants.js
     public const REASON_MISSING_TIME_IN = 'missing_time_in';
 
@@ -90,7 +92,6 @@ class RefundRequest extends Model
 
     /** Refund reasons that must post as a separate payroll adjustment, never as Basic Pay. */
     public const NON_BASIC_PAYROLL_REFUND_REASONS = [
-        self::REASON_SALARY_REFUND,
         self::REASON_GOVERNMENT_CONTRIBUTION_REFUND,
         self::REASON_SSS_REFUND,
         self::REASON_PAG_IBIG_REFUND,
@@ -113,6 +114,7 @@ class RefundRequest extends Model
         ...self::BASIC_PAY_REPORT_REASONS,
         self::REASON_INCORRECT_LEAVE_PAY,
         self::REASON_INCORRECT_LEAVE_DEDUCTION,
+        self::REASON_SALARY_REFUND,
     ];
 
     /** Attendance refunds already included in Basic Pay (payroll report breakdown column). */
@@ -255,7 +257,7 @@ class RefundRequest extends Model
             ['value' => self::REASON_SCHEDULE_ERROR, 'category' => self::CATEGORY_SCHEDULE, 'label' => 'Schedule Error'],
             ['value' => self::REASON_PAYROLL_COMPUTATION_ERROR, 'category' => self::CATEGORY_PAYROLL_COMPUTATION, 'label' => 'Payroll Computation Error'],
             ['value' => self::REASON_OTHER, 'category' => self::CATEGORY_OTHER, 'label' => 'Other'],
-            ['value' => self::REASON_SALARY_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Salary Refund'],
+            ['value' => self::REASON_SALARY_REFUND, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Salary Refund'],
             ['value' => self::REASON_GOVERNMENT_CONTRIBUTION_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Government Contribution Refund'],
             ['value' => self::REASON_SSS_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'SSS Contribution Refund'],
             ['value' => self::REASON_PAG_IBIG_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Pag-IBIG Contribution Refund'],
