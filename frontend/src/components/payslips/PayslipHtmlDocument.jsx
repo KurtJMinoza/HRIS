@@ -5,6 +5,7 @@ import { HIDDEN_PAYSLIP_AMOUNT } from '@/lib/payslipAmountPrivacy'
 import {
   isAttendanceRefundIncludedInBasicPayLine,
   isIncorrectLeavePayRefundLine,
+  isSalaryRefundLine,
   isRefundBasicPayComponentLine,
 } from '@/lib/refundConstants'
 import { cn } from '@/lib/utils'
@@ -343,14 +344,24 @@ export function PayslipHtmlDocument({ data, isPreviewMode = false, hideAmounts =
 
   const attendanceRefundTotal = useMemo(() => {
     const fromSummary = Number(summary?.attendance_refund ?? NaN)
-    if (Number.isFinite(fromSummary)) {
-      return Math.max(0, fromSummary)
+    if (displayEarnings.basicPayRefunds.length > 0) {
+      return displayEarnings.basicPayRefunds.reduce(
+        (sum, line) => sum + (!isIncorrectLeavePayRefundLine(line) && !isSalaryRefundLine(line)
+          ? Number(line?.display_amount ?? line?.amount ?? 0)
+          : 0),
+        0,
+      )
     }
-    return displayEarnings.basicPayRefunds.reduce(
-      (sum, line) => sum + (isIncorrectLeavePayRefundLine(line) ? 0 : Number(line?.display_amount ?? line?.amount ?? 0)),
-      0,
-    )
+    return Number.isFinite(fromSummary) ? Math.max(0, fromSummary) : 0
   }, [displayEarnings.basicPayRefunds, summary?.attendance_refund])
+
+  const salaryRefundTotal = useMemo(
+    () => displayEarnings.basicPayRefunds.reduce(
+      (sum, line) => sum + (isSalaryRefundLine(line) ? Number(line?.display_amount ?? line?.amount ?? 0) : 0),
+      0,
+    ),
+    [displayEarnings.basicPayRefunds],
+  )
 
   const incorrectLeavePayRefundTotal = useMemo(
     () => displayEarnings.basicPayRefunds.reduce(
@@ -376,7 +387,7 @@ export function PayslipHtmlDocument({ data, isPreviewMode = false, hideAmounts =
     [displayEarnings.leaveWithPayLines, summary],
   )
 
-  const basicPayIncludedAdjustments = attendanceRefundTotal + incorrectLeavePayRefundTotal + leaveWithPayTotal
+  const basicPayIncludedAdjustments = attendanceRefundTotal + salaryRefundTotal + incorrectLeavePayRefundTotal + leaveWithPayTotal
 
   const flatDisplayEarnings = useMemo(
     () => [
@@ -694,6 +705,22 @@ export function PayslipHtmlDocument({ data, isPreviewMode = false, hideAmounts =
                                   <td className="px-2 py-1.5 text-center text-[12px] tabular-nums text-[#0A0A0A]/60">—</td>
                                   <td className="py-1.5 pl-2 pr-3 text-right text-[13px] font-semibold tabular-nums text-[#0A0A0A]">
                                     {displayAmount(attendanceRefundTotal)}
+                                  </td>
+                                </tr>
+                                <tr className="border-b border-slate-100 bg-slate-50/35">
+                                  <td colSpan={3} className="px-8 py-1 text-[11px] leading-relaxed text-[#0A0A0A]/55">
+                                    Included in Basic Pay
+                                  </td>
+                                </tr>
+                              </>
+                            ) : null}
+                            {salaryRefundTotal > 0.0001 ? (
+                              <>
+                                <tr className="bg-slate-50/45">
+                                  <td className="py-1.5 pl-6 pr-2 text-[13px] text-[#0A0A0A]/70">Salary Refund</td>
+                                  <td className="px-2 py-1.5 text-center text-[12px] tabular-nums text-[#0A0A0A]/60">—</td>
+                                  <td className="py-1.5 pl-2 pr-3 text-right text-[13px] font-semibold tabular-nums text-[#0A0A0A]">
+                                    {displayAmount(salaryRefundTotal)}
                                   </td>
                                 </tr>
                                 <tr className="border-b border-slate-100 bg-slate-50/35">

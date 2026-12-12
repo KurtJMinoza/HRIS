@@ -891,6 +891,7 @@ class PayrollReportService
         $dailyRate = (float) ($summary['daily_rate'] ?? ($snapshot['daily_rate'] ?? 0));
         $refundBucketTotals = [
             'regular_basic_pay' => 0.0,
+            'salary_refund' => 0.0,
             'basic_pay_leave_refund' => 0.0,
             'holiday_pay' => 0.0,
             'overtime_pay' => 0.0,
@@ -989,14 +990,15 @@ class PayrollReportService
         );
         $leaveWithPay = (float) $leaveAmounts['breakdown'];
         $attendanceRefund = round((float) ($refundBucketTotals['regular_basic_pay'] ?? 0), 2);
+        $salaryRefund = round((float) ($refundBucketTotals['salary_refund'] ?? 0), 2);
         $basicPayLeaveRefund = round((float) ($refundBucketTotals['basic_pay_leave_refund'] ?? 0), 2);
 
         $rollupReportBasicPay = $this->usesPayrollReportV2BasicPayRollup($payslip, $snapshot);
         if ($isConsultant) {
             $baseBasicPay = $this->payslipService->consultantBasicPayAmountForDisplay($summary, $snapshot);
             $earnings['regular_basic_pay'] = $rollupReportBasicPay
-                ? round($baseBasicPay + $attendanceRefund + $leaveWithPay + $basicPayLeaveRefund, 2)
-                : round($baseBasicPay + $basicPayLeaveRefund, 2);
+                ? round($baseBasicPay + $attendanceRefund + $salaryRefund + $leaveWithPay + $basicPayLeaveRefund, 2)
+                : round($baseBasicPay + $salaryRefund + $basicPayLeaveRefund, 2);
         } else {
             $baseBasicPay = round(
                 $this->regularBasicPayForReport(
@@ -1011,8 +1013,8 @@ class PayrollReportService
                 2
             );
             $earnings['regular_basic_pay'] = $rollupReportBasicPay
-                ? round($baseBasicPay + $attendanceRefund + $leaveWithPay + $basicPayLeaveRefund, 2)
-                : round($baseBasicPay + $basicPayLeaveRefund, 2);
+                ? round($baseBasicPay + $attendanceRefund + $salaryRefund + $leaveWithPay + $basicPayLeaveRefund, 2)
+                : round($baseBasicPay + $salaryRefund + $basicPayLeaveRefund, 2);
         }
         $earnings['holiday_pay'] = round(max(0.0, $workedHolidayPremium + $refundBucketTotals['holiday_pay']), 2);
         $earnings['overtime_pay'] = round(
@@ -1495,12 +1497,15 @@ class PayrollReportService
 
     /**
      * Route payroll-adjustment refund earnings to report columns.
-     * Only attendance reasons in RefundRequest::BASIC_PAY_REPORT_REASONS use Basic Pay.
      *
      * @param  array<string, mixed>  $line
      */
     private function refundEarningBucket(array $line): string
     {
+        if ($this->refundReasonFromLine($line) === RefundRequest::REASON_SALARY_REFUND) {
+            return 'salary_refund';
+        }
+
         if ($this->isBasicPayLeaveRefundLine($line)) {
             return 'basic_pay_leave_refund';
         }

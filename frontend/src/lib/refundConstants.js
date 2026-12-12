@@ -95,6 +95,12 @@ export function refundReasonSlugFromPayslipLine(line) {
   if (raw && raw !== 'null') return raw
 
   const label = String(line?.label || line?.name || '').trim()
+  const normalizedParts = label.split(/\s+[—–-]\s+/)
+  if (normalizedParts.length > 1) {
+    const reasonLabel = normalizedParts.slice(1).join(' — ').trim()
+    const match = REFUND_REASONS.find((r) => r.label.toLowerCase() === reasonLabel.toLowerCase())
+    if (match) return match.value
+  }
   const separator = ' — '
   const idx = label.indexOf(separator)
   if (idx >= 0) {
@@ -105,6 +111,10 @@ export function refundReasonSlugFromPayslipLine(line) {
 
   const direct = REFUND_REASONS.find((r) => r.label.toLowerCase() === label.toLowerCase())
   return direct?.value ?? ''
+}
+
+export function isSalaryRefundLine(line) {
+  return refundReasonSlugFromPayslipLine(line) === 'salary_refund'
 }
 
 export function isRefundBasicPayComponentLine(line) {
