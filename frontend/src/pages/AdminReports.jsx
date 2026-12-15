@@ -21,6 +21,7 @@ import {
   getReportsPayrollReportXlsxBlob,
   getReportsPayrollDeductionsPdfBlob,
   getReportsPayrollDeductionsXlsxBlob,
+  getPayrollAccountingEntryXlsxBlob,
   profileImageUrl,
   REPORTS_AND_ATTENDANCE_PAGE_SIZE,
   ATTENDANCE_PAGE_SIZE_OPTIONS,
@@ -189,6 +190,7 @@ export default function AdminReports() {
   const [downloadingPayrollDeductions, setDownloadingPayrollDeductions] = useState(false)
   const [downloadingPayrollReportExcel, setDownloadingPayrollReportExcel] = useState(false)
   const [downloadingPayrollDeductionsExcel, setDownloadingPayrollDeductionsExcel] = useState(false)
+  const [downloadingAccountingEntryExcel, setDownloadingAccountingEntryExcel] = useState(false)
 
   const { user } = useAuth()
   const location = useLocation()
@@ -361,6 +363,8 @@ export default function AdminReports() {
         id: String(row.payroll_batch_run_id),
         company_id: String(row.company_id),
         company_name: row.company_name || `Company ${row.company_id}`,
+        pay_period_start: row.pay_period_start || '',
+        pay_period_end: row.pay_period_end || '',
         label: `${row.company_name || `Company ${row.company_id}`} • ${row.pay_period_start || '—'} to ${row.pay_period_end || '—'}`,
       }))
   }, [payrollRunsQuery.data])
@@ -778,6 +782,22 @@ export default function AdminReports() {
     }
   }
 
+  async function handleDownloadAccountingEntryExcel() {
+    const selectedRun = finalizedPayrollRunOptions.find((run) => run.id === payrollReportRunId)
+    if (!selectedRun || downloadingAccountingEntryExcel) return
+
+    setDownloadingAccountingEntryExcel(true)
+    try {
+      const blob = await getPayrollAccountingEntryXlsxBlob(selectedRun.id, selectedRun.company_id)
+      const companyName = String(selectedRun.company_name || 'company').replace(/[^\w-]+/g, '_')
+      const start = selectedRun.pay_period_start || 'period'
+      const end = selectedRun.pay_period_end || 'period'
+      savePdfBlob(blob, `ACCOUNTING_ENTRY_${companyName}_${start}_${end}.xlsx`)
+    } finally {
+      setDownloadingAccountingEntryExcel(false)
+    }
+  }
+
   const hasRows = Number(detailedReportMeta?.total ?? 0) > 0
   const showTableSkeleton = detailedQuery.isLoading && !detailedQuery.isPlaceholderData
 
@@ -921,7 +941,7 @@ export default function AdminReports() {
             <div>
               <CardTitle className="text-base font-semibold @md:text-lg">Payroll Report / Payslip Report per Company</CardTitle>
               <CardDescription className="text-xs @md:text-sm">
-                Download a finalized Payroll Report PDF for one company and payroll run.
+                Export finalized payroll reports or a separate accounting-entry workbook for the selected company and payroll run.
               </CardDescription>
             </div>
              <div className="flex flex-wrap gap-2">
@@ -984,6 +1004,21 @@ export default function AdminReports() {
                    <FileSpreadsheet className="size-3.5" />
                  )}
                  Deductions Excel
+               </Button>
+               <Button
+                 type="button"
+                 variant="outline"
+                 size="sm"
+                 className="gap-1.5"
+                 onClick={handleDownloadAccountingEntryExcel}
+                 disabled={!payrollReportRunId || downloadingAccountingEntryExcel || payrollRunsQuery.isFetching}
+               >
+                 {downloadingAccountingEntryExcel ? (
+                   <RefreshCw className="size-3.5 animate-spin" />
+                 ) : (
+                   <FileSpreadsheet className="size-3.5" />
+                 )}
+                 Accounting Entry Excel
                </Button>
              </div>
           </CardHeader>

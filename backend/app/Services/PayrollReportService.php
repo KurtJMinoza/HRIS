@@ -9,6 +9,8 @@ use App\Models\Payslip;
 use App\Models\RefundRequest;
 use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -105,6 +107,288 @@ class PayrollReportService
             'employee_count' => count($rows),
             'write' => $write,
         ];
+    }
+
+    /**
+     * Build an accounting entry workbook for exactly one finalized company payroll run.
+     * Account labels follow the supplied accounting-entry example; all amounts are read from
+     * frozen finalized payslip data so this export does not alter payroll computation.
+     *
+     * @return array{filename:string,employee_count:int,write:callable():void}
+     */
+    public function accountingEntryExcelForRunCompany(PayrollBatchRun $run, Company $company, User $actor): array
+    {
+        if ((string) $run->status !== PayrollBatchRun::STATUS_FINALIZED) {
+            throw new \RuntimeException('Accounting entries are only available for finalized payroll runs.');
+        }
+
+        $payslips = $this->finalizedPayslipsForRunCompany($run, $company);
+        if ($payslips->isEmpty()) {
+            throw new \RuntimeException('No finalized payslips were found for this company and payroll run.');
+        }
+
+        $payload = $this->buildReportPayloadFromPayslips($run, $company, $actor, $payslips);
+        $rows = $payload['rows'];
+        $companyCounterparties = Company::query()->orderBy('id')->get(['id', 'name'])->all();
+        $debits = [];
+        $credits = [];
+        $otherDeductionCredits = [];
+        $otherDeductionRemarks = [];
+        $add = static function (array &$target, string $label, int $cents): void {
+            if ($cents <= 0) {
+                return;
+            }
+            $target[$label] = ($target[$label] ?? 0) + $cents;
+        };
+        $cents = static fn (mixed $amount): int => (int) round((float) $amount * 100, 0, PHP_ROUND_HALF_UP);
+
+        $grossPayCents = 0;
+        $allowancesCents = 0;
+        $employerSssCents = 0;
+        $employerPagibigCents = 0;
+        $employerPhilhealthCents = 0;
+        foreach ($rows as $row) {
+            $grossPayCents += $cents($row['gross_earnings'] ?? 0);
+            $allowancesCents += $cents($row['allowance'] ?? 0);
+            foreach ($row['other_deduction_details'] ?? [] as $key => $amount) {
+                $sourceLabel = trim((string) ($row['other_deduction_detail_labels'][$key] ?? '')) ?: 'Other deductions';
+                [$accountLabel, $remark] = $this->accountingDeductionAccount($company, $sourceLabel, $companyCounterparties);
+                $otherDeductionCredits[$accountLabel] = ($otherDeductionCredits[$accountLabel] ?? 0) + $cents($amount);
+                if ($remark !== '') {
+                    $otherDeductionRemarks[$accountLabel] = $remark;
+                }
+            }
+        }
+        // Keep debit earnings tied to the same gross-pay source as the finalized payroll report.
+        $earningsCents = max(0, $grossPayCents - $allowancesCents);
+
+        foreach ($payslips as $payslip) {
+            $snapshot = is_array($payslip->snapshot)
+                ? $payslip->snapshot
+                : (is_string($payslip->snapshot) ? json_decode($payslip->snapshot, true) : []);
+            $summary = is_array($snapshot['summary'] ?? null) ? $snapshot['summary'] : [];
+            $statutory = $summary['statutory_breakdown']
+                ?? data_get($summary, 'compensation_breakdown.statutory', []);
+            if (! is_array($statutory)) {
+                continue;
+            }
+            $employeeMonthly = (float) ($summary['employee_statutory_total']
+                ?? data_get($statutory, 'totals.employee_deduction', 0));
+            $employeeThisPeriod = (float) ($summary['employee_statutory_this_period'] ?? 0);
+            $periodFactor = $employeeMonthly > 0 ? min(1.0, max(0.0, $employeeThisPeriod / $employeeMonthly)) : 0.0;
+            $employerSssCents += $cents((float) data_get($statutory, 'sss.employer_amount', 0) * $periodFactor)
+                + $cents((float) data_get($statutory, 'sss.ec_amount', 0) * $periodFactor);
+            $employerPagibigCents += $cents((float) data_get($statutory, 'pagibig.employer_amount', 0) * $periodFactor);
+            $employerPhilhealthCents += $cents((float) data_get($statutory, 'philhealth.employer_amount', 0) * $periodFactor);
+        }
+
+        $add($debits, 'Salaries and wages', $earningsCents);
+        $add($debits, 'Allowances', $allowancesCents);
+        $add($debits, "SSS employer's share", $employerSssCents);
+        $add($debits, 'Pag-IBIG employer share payable', $employerPagibigCents);
+        $add($debits, 'PhilHealth employer share', $employerPhilhealthCents);
+
+        $totals = $payload['totals'];
+        $add($credits, 'Withholding tax compensation', $cents($totals['withholding_tax'] ?? 0));
+        $add($credits, 'SSS payable employee share', $cents($totals['sss'] ?? 0));
+        $add($credits, 'Pag-IBIG employee share', $cents($totals['pagibig'] ?? 0));
+        $add($credits, 'PhilHealth payable employee share', $cents($totals['philhealth'] ?? 0));
+        foreach ($otherDeductionCredits as $label => $amount) {
+            $add($credits, $label, $amount);
+        }
+
+        // Keep the payroll report's authoritative other-deduction total even if legacy snapshots
+        // contain unnamed detail lines or minor per-line rounding differences.
+        $detailedOtherCents = array_sum(array_values($otherDeductionCredits));
+        $expectedOtherCents = $cents($totals['other_deductions'] ?? 0);
+        $actualOtherCents = $detailedOtherCents;
+        if ($expectedOtherCents > $actualOtherCents) {
+            $add($credits, 'Other deductions', $expectedOtherCents - $actualOtherCents);
+        } elseif ($actualOtherCents > $expectedOtherCents) {
+            // Suppress a duplicate amount when detail keys repeat a label already used above.
+            $excess = $actualOtherCents - $expectedOtherCents;
+            foreach (array_reverse(array_keys($otherDeductionCredits)) as $label) {
+                if (in_array($label, [
+                    'Withholding tax compensation', 'SSS payable employee share',
+                    'Pag-IBIG employee share', 'PhilHealth payable employee share', 'Other deductions',
+                ], true)) {
+                    continue;
+                }
+                $take = min($otherDeductionCredits[$label], $excess);
+                $otherDeductionCredits[$label] -= $take;
+                $excess -= $take;
+                if ($excess === 0) {
+                    break;
+                }
+            }
+            foreach ($otherDeductionCredits as $label => $amount) {
+                if ($amount > 0) {
+                    $credits[$label] = $amount;
+                } else {
+                    unset($credits[$label]);
+                }
+            }
+        }
+
+        $add($credits, 'SSS employer share payable', $employerSssCents);
+        $add($credits, 'Pag-IBIG employer share payable', $employerPagibigCents);
+        $add($credits, 'PhilHealth employer share payable', $employerPhilhealthCents);
+
+        $netPayCents = $cents($totals['net_pay'] ?? 0);
+        $isAciParent = $this->isAciParentCompany($company);
+        $settlementAccount = $isAciParent ? 'Payroll net pay payable' : 'DUE TO ACI';
+        $settlementRemark = $isAciParent ? '' : 'ACCT OF ACI';
+        $creditRemarks = $otherDeductionRemarks;
+        if ($settlementRemark !== '') {
+            $creditRemarks[$settlementAccount] = $settlementRemark;
+        }
+        $add($credits, $settlementAccount, $netPayCents);
+
+        $accountRows = [];
+        foreach ($debits as $label => $amount) {
+            $accountRows[] = [$label, $amount / 100, null, ''];
+        }
+        foreach ($credits as $label => $amount) {
+            $remark = $creditRemarks[$label] ?? '';
+            $accountRows[] = [$label, null, $amount / 100, $remark];
+        }
+
+        $start = $run->pay_period_start?->toDateString() ?? 'unknown';
+        $end = $run->pay_period_end?->toDateString() ?? 'unknown';
+        $companySlug = Str::slug($company->name, '_') ?: 'company';
+        $filename = 'ACCOUNTING_ENTRY_'.$companySlug.'_'.$start.'_'.$end.'.xlsx';
+        $companyName = (string) $company->name;
+        $rawPayDate = $payload['reportPayDate'] ?? $run->reference_date;
+        $payDate = $rawPayDate ? \Illuminate\Support\Carbon::parse($rawPayDate)->format('F j, Y') : '';
+
+        $write = static function () use ($accountRows, $companyName, $start, $end, $payDate): void {
+            $spreadsheet = new Spreadsheet;
+            $spreadsheet->getProperties()
+                ->setCreator('AGCTEK HRIS')
+                ->setTitle('Accounting Entry - '.$companyName)
+                ->setSubject('Finalized payroll accounting entry');
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Accounting Entry');
+            $sheet->mergeCells('A1:D1');
+            $sheet->setCellValue('A1', 'ACCOUNTING ENTRY');
+            $sheet->mergeCells('A2:D2');
+            $sheet->setCellValue('A2', $companyName);
+            $sheet->mergeCells('A3:D3');
+            $sheet->setCellValue('A3', $start.' to '.$end.($payDate !== '' ? '  |  Pay date: '.$payDate : ''));
+            $sheet->setCellValue('A4', 'Account');
+            $sheet->setCellValue('B4', 'DR');
+            $sheet->setCellValue('C4', 'CR');
+            $sheet->setCellValue('D4', 'Remarks');
+
+            $rowIndex = 5;
+            foreach ($accountRows as [$label, $debit, $credit, $remark]) {
+                $sheet->setCellValue('A'.$rowIndex, $label);
+                if ($debit !== null) {
+                    $sheet->setCellValue('B'.$rowIndex, $debit);
+                }
+                if ($credit !== null) {
+                    $sheet->setCellValue('C'.$rowIndex, $credit);
+                }
+                if ($remark !== '') {
+                    $sheet->setCellValue('D'.$rowIndex, $remark);
+                }
+                $rowIndex++;
+            }
+            $totalRow = $rowIndex;
+            $lastDataRow = max(5, $totalRow - 1);
+            $sheet->setCellValue('A'.$totalRow, 'TOTAL');
+            $sheet->setCellValue('B'.$totalRow, '=SUM(B5:B'.$lastDataRow.')');
+            $sheet->setCellValue('C'.$totalRow, '=SUM(C5:C'.$lastDataRow.')');
+            $sheet->setCellValue('A'.($totalRow + 1), 'Difference');
+            $sheet->setCellValue('C'.($totalRow + 1), '=B'.$totalRow.'-C'.$totalRow);
+
+            $sheet->getStyle('A1:D1')->getFont()->setBold(true)->setSize(15);
+            $sheet->getStyle('A2:D3')->getFont()->setBold(true);
+            $sheet->getStyle('A4:D4')->getFont()->setBold(true);
+            $sheet->getStyle('A'.$totalRow.':D'.$totalRow)->getFont()->setBold(true);
+            $sheet->getStyle('A4:D4')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFE8E8E8');
+            $sheet->getStyle('B5:C'.($totalRow + 1))->getNumberFormat()->setFormatCode('#,##0.00;[Red](#,##0.00);-');
+            $sheet->getStyle('B4:C'.($totalRow + 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle('A4:D'.($totalRow + 1))->getBorders()->getBottom()->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_HAIR);
+            $sheet->getColumnDimension('A')->setWidth(46);
+            $sheet->getColumnDimension('B')->setWidth(18);
+            $sheet->getColumnDimension('C')->setWidth(18);
+            $sheet->getColumnDimension('D')->setWidth(20);
+            $sheet->freezePane('A5');
+            $sheet->getPageSetup()->setOrientation(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::ORIENTATION_LANDSCAPE);
+            $sheet->getPageSetup()->setFitToWidth(1)->setFitToHeight(1);
+            $sheet->getPageSetup()->setPaperSize(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::PAPERSIZE_A4);
+            $sheet->getPageMargins()->setTop(0.4)->setBottom(0.4)->setLeft(0.4)->setRight(0.4);
+            $sheet->getPageSetup()->setPrintArea('A1:D'.($totalRow + 1));
+            $sheet->getPageSetup()->setRowsToRepeatAtTopByStartAndEnd(1, 4);
+
+            (new Xlsx($spreadsheet))->save('php://output');
+            $spreadsheet->disconnectWorksheets();
+        };
+
+        return [
+            'filename' => $filename,
+            'employee_count' => count($rows),
+            'write' => $write,
+        ];
+    }
+
+    private function isAciParentCompany(Company $company): bool
+    {
+        $normalized = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', (string) $company->name));
+
+        return in_array($normalized, ['aci', 'amalgatedcapitalinc', 'amalgamatedcapitalinc'], true);
+    }
+
+    /**
+     * Convert cross-company deductions into the account line for the SBU that owns the balance.
+     * The workbook identifies the established counterparties; other company names in a
+     * deduction label are resolved dynamically so new SBU transactions do not become generic rows.
+     *
+     * @return array{0:string,1:string}
+     */
+    private function accountingDeductionAccount(Company $company, string $sourceLabel, array $companyCounterparties): array
+    {
+        $normalizedCompany = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', (string) $company->name));
+        $normalizedLabel = strtoupper((string) preg_replace('/[^a-z0-9]+/i', ' ', $sourceLabel));
+
+        if (preg_match('/\bLENDING\b/', $normalizedLabel)) {
+            if (in_array($normalizedCompany, ['ali', 'amalgatedlending', 'amalgatedlendinginc', 'amalgamatedlending', 'amalgamatedlendinginc'], true)) {
+                return ['Accounts receive (loan lending)', ''];
+            }
+
+            return ['DUE TO ALI', 'ACCT OF ALI - AMALGATED LENDING'];
+        }
+
+        $knownCounterparties = [
+            ['pattern' => '/\bAWIC\b/', 'account' => 'Due to AWIC (deducted items)', 'remark' => 'ACCT OF AWIC'],
+            ['pattern' => '/\bFAMES\b/', 'account' => 'Due to FAMES (items deducted)', 'remark' => 'ACCT OF MCHISI FAMES'],
+            ['pattern' => '/\bLPG\b/', 'account' => 'Due to LPG (shortages)', 'remark' => 'ACCT OF MCHISI LPG'],
+        ];
+        foreach ($knownCounterparties as $counterparty) {
+            if (preg_match($counterparty['pattern'], $normalizedLabel)) {
+                return [$counterparty['account'], $counterparty['remark']];
+            }
+        }
+
+        foreach ($companyCounterparties as $counterparty) {
+            if ((int) $counterparty->id === (int) $company->id) {
+                continue;
+            }
+            $counterpartyName = trim((string) $counterparty->name);
+            $normalizedCounterparty = strtoupper((string) preg_replace('/[^a-z0-9]+/i', ' ', $counterpartyName));
+            $tokens = array_values(array_filter(explode(' ', $normalizedCounterparty), static fn (string $token): bool => ! in_array($token, ['INC', 'CORP', 'CORPORATION', 'COMPANY'], true)));
+            foreach ($tokens as $token) {
+                if (strlen($token) < 3 || ! preg_match('/\b'.preg_quote($token, '/').'\b/', $normalizedLabel)) {
+                    continue;
+                }
+                $accountName = strtoupper($counterpartyName);
+
+                return ['Due to '.$accountName, 'ACCT OF '.$accountName];
+            }
+        }
+
+        return [$sourceLabel, ''];
     }
 
     /**

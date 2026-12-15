@@ -2065,7 +2065,7 @@ export default function OvertimeRequests({ variant = 'employee' }) {
 
   return (
     <Motion.div
-      className="min-h-[calc(100vh-6rem)] min-w-0 max-w-full space-y-6 overflow-x-clip px-1 py-4 @sm:px-0 @sm:py-6"
+      className="min-h-[calc(100vh-6rem)] min-w-0 max-w-full space-y-6 overflow-x-hidden px-1 py-4 @sm:px-0 @sm:py-6"
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
@@ -2147,7 +2147,7 @@ export default function OvertimeRequests({ variant = 'employee' }) {
         </header>
 
         {!isHr && tab === 'mine' && (
-          <Card className={cn(employeeOvertimeCardClass, 'overflow-hidden')}>
+          <Card className={cn(employeeOvertimeCardClass, 'w-full min-w-0 overflow-hidden')}>
             <CardHeader className="px-4 py-5 @sm:px-5 md:px-6">
               <div className="flex flex-col gap-4 @lg:flex-row @lg:items-start @lg:justify-between">
                 <div className="flex items-start gap-3">
@@ -2440,7 +2440,7 @@ export default function OvertimeRequests({ variant = 'employee' }) {
           </div>
         )}
 
-        <Card className={cn(employeeOvertimeCardClass, 'overflow-hidden')}>
+        <Card className={cn(employeeOvertimeCardClass, 'w-full min-w-0 overflow-hidden')}>
           <CardHeader className="px-4 py-5 @sm:px-5 md:px-6">
             <div className="flex items-start gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand dark:bg-brand/15">
@@ -2640,10 +2640,39 @@ export default function OvertimeRequests({ variant = 'employee' }) {
               </div>
             ) : (
               <AnimatedSection delay={0.05}>
-                <div className="px-4 pb-8 pt-2 @sm:px-5 md:px-6">
+                <div className="w-full min-w-0 max-w-full overflow-hidden px-4 pb-8 pt-2 @sm:px-5 md:px-6">
+                  <div className="space-y-3 p-1 md:hidden @sm:p-2">
+                    {activeItems.map((row) => {
+                      const profileTo =
+                        canViewEmployeeProfile && (row.requested_by_id || row.employee_id)
+                          ? hrPanelPath(hrBase, `employees/${row.requested_by_id || row.employee_id}`)
+                          : null
+                      return (
+                        <OvertimeRequestMobileCard
+                          key={row.id}
+                          row={row}
+                          tab={tab}
+                          showRequesterColumn={showRequesterColumn}
+                          showBulkCheckbox={showBulkCheckbox}
+                          bulkSelection={bulkSelection}
+                          bulkApproving={bulkApproving}
+                          profileTo={profileTo}
+                          canViewEmployeeProfile={canViewEmployeeProfile}
+                          canEdit={canEditPendingOvertime(row)}
+                          canAct={showOvertimeActions(row, canApproveOvertime)}
+                          onView={() => openView(row)}
+                          onEdit={() => openEdit(row)}
+                          onDelete={() => setDeleteDialog({ open: true, row })}
+                          onApprove={() => openApprove(row)}
+                          onReject={() => openReject(row)}
+                          loadDocuments={loadOvertimeDocuments}
+                        />
+                      )
+                    })}
+                  </div>
                   <div
                     className={cn(
-                      'hidden rounded-2xl border border-border/70 bg-card shadow-sm dark:border-white/10 lg:block',
+                      'hidden w-full min-w-0 max-w-full rounded-2xl border border-border/70 bg-card shadow-sm dark:border-white/10 md:block',
                       showRequesterColumn ? requestModuleOtAdminTableScrollClass : requestModuleTableScrollWrapClass,
                     )}
                   >
@@ -2812,36 +2841,6 @@ export default function OvertimeRequests({ variant = 'employee' }) {
                       })}
                     </TableBody>
                   </Table>
-                  </div>
-
-                  <div className="space-y-3 p-3 lg:hidden @sm:p-4">
-                    {activeItems.map((row) => {
-                      const profileTo =
-                        canViewEmployeeProfile && (row.requested_by_id || row.employee_id)
-                          ? hrPanelPath(hrBase, `employees/${row.requested_by_id || row.employee_id}`)
-                          : null
-                      return (
-                        <OvertimeRequestMobileCard
-                          key={row.id}
-                          row={row}
-                          tab={tab}
-                          showRequesterColumn={showRequesterColumn}
-                          showBulkCheckbox={showBulkCheckbox}
-                          bulkSelection={bulkSelection}
-                          bulkApproving={bulkApproving}
-                          profileTo={profileTo}
-                          canViewEmployeeProfile={canViewEmployeeProfile}
-                          canEdit={canEditPendingOvertime(row)}
-                          canAct={showOvertimeActions(row, canApproveOvertime)}
-                          onView={() => openView(row)}
-                          onEdit={() => openEdit(row)}
-                          onDelete={() => setDeleteDialog({ open: true, row })}
-                          onApprove={() => openApprove(row)}
-                          onReject={() => openReject(row)}
-                          loadDocuments={loadOvertimeDocuments}
-                        />
-                      )
-                    })}
                   </div>
                 </div>
                 {tab === 'all' && totalAllPages > 1 && (

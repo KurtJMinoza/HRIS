@@ -780,6 +780,9 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/payroll-runs/{id}/company/{companyId}/payroll-deductions-report/xlsx', [PayrollReportController::class, 'downloadDeductionsExcelForRunCompany'])
                 ->whereNumber('id')
                 ->whereNumber('companyId');
+            Route::get('/payroll-runs/{id}/company/{companyId}/accounting-entry/xlsx', [PayrollReportController::class, 'downloadAccountingEntryExcelForRunCompany'])
+                ->whereNumber('id')
+                ->whereNumber('companyId');
             Route::get('/payroll-runs/{id}/company/{companyId}/refunds/basic-pay/xlsx', [PayrollReportController::class, 'downloadBasicPayRefundListExcel'])
                 ->whereNumber('id')
                 ->whereNumber('companyId');

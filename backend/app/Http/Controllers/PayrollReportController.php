@@ -97,6 +97,27 @@ class PayrollReportController extends Controller
         return $this->downloadExcel($request, $run, $company, $actor, true);
     }
 
+    public function downloadAccountingEntryExcelForRunCompany(Request $request, int $id, int $companyId)
+    {
+        $actor = $this->authorizedActor($request);
+        $run = PayrollBatchRun::query()->findOrFail($id);
+        $company = Company::query()->findOrFail($companyId);
+        $this->ensureRunMatchesCompany($run, $company);
+
+        try {
+            $result = $this->payrollReportService->accountingEntryExcelForRunCompany($run, $company, $actor);
+        } catch (\RuntimeException $e) {
+            abort(422, $e->getMessage());
+        }
+
+        $this->logAudit($request, $actor, $company, $run, 'payroll_accounting_entry_excel_downloaded', (int) $result['employee_count']);
+
+        return response()->streamDownload($result['write'], $result['filename'], [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+        ]);
+    }
+
     public function downloadBasicPayRefundListExcel(Request $request, int $id, int $companyId)
     {
         return $this->downloadRefundListExcel($request, $id, $companyId, 'basic_pay');

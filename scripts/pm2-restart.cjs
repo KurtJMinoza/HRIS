@@ -5,8 +5,7 @@ const path = require('path')
 const root = path.join(__dirname, '..')
 const viteCache = path.join(root, 'frontend', 'node_modules', '.vite')
 const { freeListeningPort } = require('./free-listening-port.cjs')
-const frontendDevPort = process.env.FRONTEND_DEV_PORT || '5100'
-const octanePort = process.env.OCTANE_PORT || '8200'
+const { frontendDevPort, octanePort } = require('./dev-ports.cjs').resolveDevPorts()
 
 try {
   fs.rmSync(viteCache, { recursive: true, force: true })
@@ -24,35 +23,29 @@ if (process.platform === 'win32') {
 const pm2 = 'node ./scripts/pm2.cjs'
 const waitScript = path.join(__dirname, 'wait-for-backend.cjs')
 
-const otherApps = [
-  'face-service-2000',
-  'face-service-2001',
-  'face-service-2002',
-  'face-service-2003',
-  'face-service-2004',
-  'queue-face-registration',
-  'queue-payroll',
-  'queue-attendance-corrections',
-  'queue-payslip-pdf',
-  'queue-emails',
-  'scheduler',
-]
-
 function run(cmd) {
   execSync(cmd, { cwd: root, stdio: 'inherit' })
 }
 
-function orderedRestart() {
-  // Octane first so Vite never proxies to a dead listener during restart.
-  run(`${pm2} restart laravel-octane --update-env`)
-  run(`node "${waitScript}"`)
-
-  run(`${pm2} restart frontend-dev --update-env`)
-
-  const batch = otherApps.join(' ')
-  if (batch) {
-    run(`${pm2} restart ${batch} --update-env`)
+/** ponytail: PM2 daemon can respawn with an empty process list; restart then no-ops and localhost dies. */
+function pm2HasHrApps() {
+  try {
+    const out = execSync(`${pm2} jlist`, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const list = JSON.parse(out || '[]')
+    return Array.isArray(list) && list.length > 0
+  } catch {
+    return false
   }
+}
+
+function orderedRestart() {
+  if (pm2HasHrApps()) {
+    run(`${pm2} restart ecosystem.config.cjs --update-env`)
+  } else {
+    console.log('[pm2-restart] PM2 has no saved apps; starting ecosystem instead of restart.')
+    run(`${pm2} start ecosystem.config.cjs --update-env`)
+  }
+  run(`node "${waitScript}"`)
 }
 
 try {

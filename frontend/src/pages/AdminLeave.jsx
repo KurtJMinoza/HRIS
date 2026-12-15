@@ -1595,7 +1595,7 @@ export default function AdminLeave() {
   }
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-6 @md:gap-8">
+    <div className="flex w-full min-w-0 max-w-full flex-col gap-6 overflow-x-hidden @md:gap-8">
       <div className="flex w-full flex-col gap-5 pb-1 @lg:flex-row @lg:items-end @lg:justify-between">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-brand">Leave management</p>
@@ -2014,7 +2014,7 @@ export default function AdminLeave() {
             </div>
           ) : isMineTab ? (
             <>
-            <div className={cn('hidden min-w-0 flex-1 md:block', requestModuleTableScrollWrapClass)}>
+            <div className={cn('hidden w-full min-w-0 max-w-full md:block', requestModuleTableScrollWrapClass)}>
               <table className={leaveEmployeeTableClass}>
                 <colgroup>
                   <col className="w-[9%]" />
@@ -2117,7 +2117,7 @@ export default function AdminLeave() {
             </>
           ) : (
             <>
-            <div className={cn('hidden min-w-0 flex-1 md:block', requestModuleTableScrollWrapClass)}>
+            <div className={cn('hidden w-full min-w-0 max-w-full md:block', requestModuleTableScrollWrapClass)}>
               <table className={leaveAdminTableClass}>
                 <colgroup>
                   {canApproveLeave ? <col className="w-[3%]" /> : null}

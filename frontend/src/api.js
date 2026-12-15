@@ -3818,6 +3818,19 @@ export async function getReportsPayrollDeductionsXlsxBlob(params = {}) {
   return res.blob()
 }
 
+/** Download the one-company accounting entry for a finalized payroll run. */
+export async function getPayrollAccountingEntryXlsxBlob(payrollRunId, companyId) {
+  const res = await authenticatedFetch(
+    `/payroll-runs/${encodeURIComponent(String(payrollRunId))}/company/${encodeURIComponent(String(companyId))}/accounting-entry/xlsx`,
+    { timeoutMs: 120000 },
+  )
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.message || 'Failed to download Accounting Entry Excel')
+  }
+  return res.blob()
+}
+
 /** Finalized payroll cutoffs available to the deduction alphalist. */
 export async function getDeductionAlphalistCutoffs(fetchOpts = {}) {
   const res = await authenticatedFetch('/reports/deduction-alphalist/cutoffs', fetchOpts)

@@ -1186,6 +1186,117 @@ class PayslipFrozenLineMetricsTest extends TestCase
         $this->assertSame(2.0, (float) ($absenceRow['count'] ?? 0));
     }
 
+    public function test_payslip_absences_include_unpaid_special_holidays_on_rest_and_workdays(): void
+    {
+        $snapshot = [
+            'daily_rate' => 500,
+            'summary' => [
+                'daily_rate' => 500,
+                'daily_computation_earning_lines' => [[
+                    'key' => 'daily:regular_pay',
+                    'label' => 'Regular pay',
+                    'amount' => 1000,
+                ]],
+            ],
+            'daily_computation_days' => [
+                [
+                    'date' => '2026-11-01',
+                    'status' => 'rest_or_unscheduled',
+                    'is_rest_day' => true,
+                    'required_minutes' => 0,
+                    'holiday_premium_pay' => 0,
+                    'holiday' => ['name' => "All Saints' Day", 'type' => 'special'],
+                ],
+                [
+                    'date' => '2026-11-02',
+                    'status' => 'absent',
+                    'is_rest_day' => false,
+                    'required_minutes' => 480,
+                    'holiday_premium_pay' => 0,
+                    'holiday' => ['name' => "All Souls' Day", 'type' => 'special'],
+                ],
+            ],
+        ];
+
+        $normalized = app(PayslipService::class)->normalizeSnapshotForPayslipView($snapshot);
+        $absenceRow = null;
+        foreach ($normalized['summary']['attendance_pay_breakdown']['rows'] ?? [] as $row) {
+            if (is_array($row) && ($row['key'] ?? '') === 'absence') {
+                $absenceRow = $row;
+                break;
+            }
+        }
+
+        $this->assertSame('2 days', $absenceRow['details'] ?? null);
+        $this->assertSame(2.0, (float) ($absenceRow['count'] ?? 0));
+        $this->assertSame(480, (int) ($absenceRow['minutes'] ?? 0));
+    }
+
+    public function test_probationary_unworked_holidays_do_not_inflate_regular_pay_day_units(): void
+    {
+        $dailyRate = 1153.85;
+        $snapshot = [
+            'daily_rate' => $dailyRate,
+            'summary' => [
+                'daily_rate' => $dailyRate,
+                'employment_status' => 'consultant_probationary',
+                'daily_computation_earning_lines' => [[
+                    'key' => 'daily:regular_pay',
+                    'label' => 'Regular pay',
+                    'amount' => round(11 * $dailyRate, 2),
+                ]],
+            ],
+            'daily_computation_days' => [
+                [
+                    'date' => '2026-11-30',
+                    'status' => 'holiday',
+                    'is_rest_day' => false,
+                    'required_minutes' => 480,
+                    'holiday_premium_pay' => $dailyRate,
+                    'holiday' => ['name' => 'Bonifacio Day', 'type' => 'regular'],
+                    'breakdown' => [
+                        ['component' => 'holiday_premium', 'minutes' => 480, 'amount' => $dailyRate],
+                    ],
+                ],
+                [
+                    'date' => '2026-12-08',
+                    'status' => 'absent',
+                    'is_rest_day' => false,
+                    'required_minutes' => 480,
+                    'holiday_premium_pay' => 0,
+                    'holiday' => ['name' => 'Feast of the Immaculate Conception of Mary', 'type' => 'special'],
+                ],
+            ],
+        ];
+
+        for ($i = 0; $i < 11; $i++) {
+            $snapshot['daily_computation_days'][] = [
+                'date' => '2026-11-'.str_pad((string) (27 + $i), 2, '0', STR_PAD_LEFT),
+                'status' => 'worked',
+                'is_rest_day' => false,
+                'required_minutes' => 480,
+                'holiday_premium_pay' => 0,
+                'breakdown' => [
+                    ['component' => 'regular_pay', 'minutes' => 480, 'amount' => $dailyRate],
+                ],
+            ];
+        }
+
+        $normalized = app(\App\Services\PayslipService::class)->normalizeSnapshotForPayslipView($snapshot);
+        $line = $normalized['summary']['daily_computation_earning_lines'][0];
+        $this->assertSame('11 days', $line['units'] ?? null);
+
+        $absenceRow = null;
+        foreach ($normalized['summary']['attendance_pay_breakdown']['rows'] ?? [] as $row) {
+            if (is_array($row) && ($row['key'] ?? '') === 'absence') {
+                $absenceRow = $row;
+                break;
+            }
+        }
+        $this->assertSame('2 days', $absenceRow['details'] ?? null);
+        $this->assertSame(0.0, (float) ($normalized['summary']['unworked_holiday_present_day_units'] ?? 0));
+    }
+
     public function test_payslip_scheduled_days_include_unworked_special_holiday(): void
     {
         $snapshot = [

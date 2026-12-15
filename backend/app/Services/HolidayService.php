@@ -352,6 +352,7 @@ class HolidayService
                 $user
             ));
     }
+    
 
     private function activeSectionContextForEmployee(User $user, string $dateKey, ?int $sectionUnitId): ?int
     {

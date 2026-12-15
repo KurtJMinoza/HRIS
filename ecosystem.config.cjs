@@ -10,10 +10,9 @@ const php = resolveBinary('PHP_BIN', isWin ? 'C:\\xampp\\php\\php.exe' : 'php', 
 const python = resolveBinary('FACE_SERVICE_PYTHON', isWin ? 'python' : 'python3', ['python', 'python3']);
 const node = resolveBinary('NODE_BIN', 'node', ['node']);
 const octaneHost = process.env.OCTANE_HOST || '127.0.0.1';
-// Local checkout uses 8200/5100 (override with OCTANE_PORT / FRONTEND_DEV_PORT if needed).
-const octanePort = process.env.OCTANE_PORT || '8200';
+// Repo defaults 8200/5100; frontend/.env pins this checkout to 8000/5173.
+const { octanePort, frontendDevPort } = require('./scripts/dev-ports.cjs').resolveDevPorts();
 const frontendVite = path.join(root, 'frontend', 'node_modules', 'vite', 'bin', 'vite.js');
-const frontendDevPort = process.env.FRONTEND_DEV_PORT || '5100';
 const payrollQueueMemoryLimit = process.env.PAYROLL_QUEUE_MEMORY_LIMIT || '1536M';
 const backendDir = path.join(root, 'backend');
 const faceServiceDir = path.join(root, 'face_service');
@@ -28,6 +27,8 @@ const faceServicePorts = (process.env.FACE_SERVICE_PORTS || '2000,2001,2002,2003
 const pm2Defaults = {
   autorestart: true,
   max_restarts: 15,
+  // Redis outage must not spin queue workers into a restart loop on Windows.
+  restart_delay: 5000,
   min_uptime: '5s',
   windowsHide: true,
   vizion: false,
@@ -81,6 +82,7 @@ function faceServiceApp(port) {
     vizion: false,
     autorestart: true,
     max_restarts: 10,
+    restart_delay: 5000,
     min_uptime: '10s',
   };
 

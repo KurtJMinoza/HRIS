@@ -24,6 +24,7 @@ import {
   getPayrollRunCompanyPayrollDeductionsPdfBlob,
   getPayrollRunCompanyPayrollDeductionsXlsxBlob,
   getPayrollRunCompanyRefundListXlsxBlob,
+  getPayrollAccountingEntryXlsxBlob,
   getBankPayrollExportXlsxBlobByCutoff,
   getBankPayrollExportCsvBlobByCutoff,
   getBankPayrollExportPdfBlobByCutoff,
@@ -443,6 +444,7 @@ export default function AdminGeneratePayslipsPage() {
   const [payrollDeductionsDownloadingBatchId, setPayrollDeductionsDownloadingBatchId] = useState(null)
   const [payrollReportExcelDownloadingBatchId, setPayrollReportExcelDownloadingBatchId] = useState(null)
   const [payrollDeductionsExcelDownloadingBatchId, setPayrollDeductionsExcelDownloadingBatchId] = useState(null)
+  const [accountingEntryExcelDownloadingBatchId, setAccountingEntryExcelDownloadingBatchId] = useState(null)
   const [refundListDownloadingKey, setRefundListDownloadingKey] = useState(null)
   const [bankPayrollExportDownloadingFormat, setBankPayrollExportDownloadingFormat] = useState(null)
   const [bankExportDialogOpen, setBankExportDialogOpen] = useState(false)
@@ -1268,6 +1270,35 @@ export default function AdminGeneratePayslipsPage() {
       })
     } finally {
       setPayrollDeductionsExcelDownloadingBatchId(null)
+    }
+  }
+
+  const handleDownloadAccountingEntryExcel = async (row) => {
+    const id = row?.payroll_batch_run_id
+    const rowCompanyId = Number(row?.company_id || 0)
+    if (id == null || rowCompanyId <= 0 || accountingEntryExcelDownloadingBatchId != null) return
+    if (String(row?.batch_run_status || '').toLowerCase() !== 'finalized') return
+    if (!canBulkDownloadPayslipZip) return
+
+    setAccountingEntryExcelDownloadingBatchId(id)
+    try {
+      const blob = await getPayrollAccountingEntryXlsxBlob(id, rowCompanyId)
+      const companyName = String(row?.company_name || 'company').replace(/[^\w-]+/g, '_')
+      const start = String(row?.pay_period_start || 'period').slice(0, 10)
+      const end = String(row?.pay_period_end || 'period').slice(0, 10)
+      savePdfBlob(blob, `ACCOUNTING_ENTRY_${companyName}_${start}_${end}.xlsx`)
+      toast({
+        title: 'Accounting Entry Excel downloaded',
+        description: `A separate workbook for ${row?.company_name || 'this company'} has started downloading.`,
+      })
+    } catch (e) {
+      toast({
+        title: 'Accounting Entry Excel failed',
+        description: e.message || 'Could not download the Accounting Entry Excel.',
+        variant: 'destructive',
+      })
+    } finally {
+      setAccountingEntryExcelDownloadingBatchId(null)
     }
   }
 
@@ -2351,12 +2382,14 @@ export default function AdminGeneratePayslipsPage() {
                       const showPayrollReportPdf = showBulkPdf && (isDedicatedRow || Number(r.company_id || 0) > 0)
                       const showCompanyExcelDownloads = showPayrollReportPdf && (rowModule === 'regular' ? Number(r.company_id || 0) > 0 : rowModule === 'consultant')
                       const showRefundListDownloads = showCompanyExcelDownloads && Number(r.company_id || 0) > 0
+                      const showAccountingEntryExcel = showCompanyExcelDownloads && Number(r.company_id || 0) > 0
                       const downloadsBusy =
                         bulkDownloadingBatchId === r.payroll_batch_run_id ||
                         payrollReportDownloadingBatchId === r.payroll_batch_run_id ||
                         payrollReportExcelDownloadingBatchId === r.payroll_batch_run_id ||
                         payrollDeductionsDownloadingBatchId === r.payroll_batch_run_id ||
                         payrollDeductionsExcelDownloadingBatchId === r.payroll_batch_run_id ||
+                        accountingEntryExcelDownloadingBatchId === r.payroll_batch_run_id ||
                         refundListDownloadingKey?.startsWith(`${r.payroll_batch_run_id}:`)
                       return (
                         <TableRow
@@ -2489,6 +2522,19 @@ export default function AdminGeneratePayslipsPage() {
                                           <FileSpreadsheet className="mr-2 h-4 w-4" />
                                         )}
                                         Payroll Report Excel
+                                      </DropdownMenuItem>
+                                    )}
+                                    {showAccountingEntryExcel && (
+                                      <DropdownMenuItem
+                                        disabled={accountingEntryExcelDownloadingBatchId === r.payroll_batch_run_id}
+                                        onSelect={() => handleDownloadAccountingEntryExcel(r)}
+                                      >
+                                        {accountingEntryExcelDownloadingBatchId === r.payroll_batch_run_id ? (
+                                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                        ) : (
+                                          <FileSpreadsheet className="mr-2 h-4 w-4" />
+                                        )}
+                                        Accounting Entry Excel
                                       </DropdownMenuItem>
                                     )}
                                     {showPayrollReportPdf && (

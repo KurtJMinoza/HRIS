@@ -4523,6 +4523,77 @@ class PayslipService
     }
 
     /**
+     * Probationary / consultant-probationary: unworked statutory holidays are absences, not paid
+     * holiday days in the Regular pay headline (even when an older snapshot still has premium).
+     *
+     * @param  array<string, mixed>  $summary
+     */
+    private function summaryUsesProbationaryUnworkedHolidayAbsenceRules(array $summary): bool
+    {
+        $status = strtolower(trim((string) ($summary['employment_status'] ?? '')));
+        if (in_array($status, ['probationary', 'consultant_probationary'], true)) {
+            return true;
+        }
+
+        $stored = EmploymentStatus::tryFromStored((string) ($summary['employment_status'] ?? ''));
+
+        return $stored?->payrollBasis() === EmploymentStatus::Probationary;
+    }
+
+    /**
+     * Covered holiday with no attendance-backed regular work (unworked).
+     *
+     * @param  array<string, mixed>  $day
+     */
+    private function isUnworkedCoveredHolidayDay(array $day): bool
+    {
+        $holiday = $day['holiday'] ?? null;
+        if (! is_array($holiday) || trim((string) ($holiday['name'] ?? '')) === '') {
+            return false;
+        }
+        if ($this->attendanceBackedRegularPayAmount($day) > 0.0001) {
+            return false;
+        }
+
+        $workedMinutes = max(0, (int) ($day['worked_minutes'] ?? 0));
+        $regularMinutes = max(
+            0,
+            (int) ($day['regular_day_minutes'] ?? 0) + (int) ($day['regular_night_minutes'] ?? 0)
+        );
+        if ($workedMinutes > 0 || $regularMinutes > 0) {
+            return false;
+        }
+
+        $status = strtolower(trim((string) ($day['status'] ?? '')));
+        if (in_array($status, ['worked', 'leave', 'halfday', 'auto_present'], true)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Covered company holiday with no unworked/worked holiday pay and no attendance-backed
+     * regular pay (e.g. probationary on a special non-working holiday).
+     *
+     * @param  array<string, mixed>  $day
+     * @param  array<string, mixed>|null  $summary
+     */
+    private function isPayslipUnpaidHolidayAbsenceDay(array $day, ?array $summary = null): bool
+    {
+        if (! $this->isUnworkedCoveredHolidayDay($day)) {
+            return false;
+        }
+
+        $holidayPremium = max(0.0, (float) ($day['holiday_premium_pay'] ?? 0));
+        if ($holidayPremium > 0.0001) {
+            return $summary !== null && $this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary);
+        }
+
+        return true;
+    }
+
+    /**
      * Build payslip-only attendance detail from the frozen daily payroll rows.
      * This is presentation data; it does not alter any payroll totals or line amounts.
      *
@@ -4564,7 +4635,12 @@ class PayslipService
             }
 
             $requiredMinutes = max(0, (int) ($day['required_minutes'] ?? 0));
-            if ($requiredMinutes <= 0 || (bool) ($day['is_rest_day'] ?? false)) {
+            $isRestDay = (bool) ($day['is_rest_day'] ?? false);
+            $unpaidHolidayAbsence = $this->isPayslipUnpaidHolidayAbsenceDay($day, $summary);
+            if ($requiredMinutes <= 0 || $isRestDay) {
+                if ($unpaidHolidayAbsence) {
+                    $absenceDays += 1.0;
+                }
                 continue;
             }
 
@@ -4575,10 +4651,15 @@ class PayslipService
             // must remain in this display breakdown.
             $holidayPremiumPay = max(0.0, (float) ($day['holiday_premium_pay'] ?? 0));
             if ($holidayPremiumPay > 0.0001 && $this->attendanceBackedRegularPayAmount($day) <= 0.0001) {
+                if ($unpaidHolidayAbsence) {
+                    $absenceMinutes += $requiredMinutes;
+                    $absenceDays += 1.0;
+                }
+
                 continue;
             }
             $status = strtolower(trim((string) ($day['status'] ?? '')));
-            if ($status === 'absent') {
+            if ($status === 'absent' || $unpaidHolidayAbsence) {
                 $absenceMinutes += $requiredMinutes;
                 $absenceDays += 1.0;
             }
@@ -6134,6 +6215,10 @@ class PayslipService
         float $computedRegularAmount,
         ?float $existingAfterReductions = null,
     ): float {
+        if ($this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary)) {
+            return 0.0;
+        }
+
         $fromLines = 0.0;
         $seenDates = [];
         foreach (is_array($summary['daily_computation_earning_lines'] ?? null)
@@ -6186,7 +6271,7 @@ class PayslipService
         }
         $seenDates = [];
         foreach ($dailyDays as $day) {
-            if (! is_array($day) || ! $this->isUnworkedHolidayDay($day)) {
+            if (! is_array($day) || ! $this->isUnworkedHolidayDay($day, $summary)) {
                 continue;
             }
             $dateKey = (string) ($day['date'] ?? '');
@@ -6317,27 +6402,24 @@ class PayslipService
     /**
      * @param  array<string, mixed>  $day
      */
-    private function isUnworkedHolidayDay(array $day): bool
+    /**
+     * @param  array<string, mixed>  $day
+     * @param  array<string, mixed>|null  $summary
+     */
+    private function isUnworkedHolidayDay(array $day, ?array $summary = null): bool
     {
+        if ($summary !== null
+            && $this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary)
+            && $this->isUnworkedCoveredHolidayDay($day)) {
+            return false;
+        }
+
         $holidayPremium = max(0.0, (float) ($day['holiday_premium_pay'] ?? 0));
         if ($holidayPremium <= 0.0001) {
             return false;
         }
 
-        $regularMinutes = max(
-            0,
-            (int) ($day['regular_day_minutes'] ?? 0) + (int) ($day['regular_night_minutes'] ?? 0)
-        );
-        $workedMinutes = max(0, (int) ($day['worked_minutes'] ?? 0));
-        $status = strtolower(trim((string) ($day['status'] ?? '')));
-
-        if ($regularMinutes > 0 || $workedMinutes > 0) {
-            return false;
-        }
-
-        return $status === 'holiday'
-            || ! empty($day['holiday'])
-            || str_contains(strtolower(trim((string) ($day['attendance_status'] ?? ''))), 'holiday');
+        return $this->isUnworkedCoveredHolidayDay($day);
     }
 
     /**
@@ -6441,7 +6523,7 @@ class PayslipService
         }
 
         foreach ($dailyDays as $day) {
-            if (! is_array($day) || ! $this->isUnworkedHolidayDay($day)) {
+            if (! is_array($day) || ! $this->isUnworkedHolidayDay($day, $summary)) {
                 continue;
             }
             $amount = round(max(0.0, (float) ($day['holiday_premium_pay'] ?? 0)), 2);
@@ -9301,6 +9383,10 @@ class PayslipService
      */
     private function resolveUnworkedHolidayPresentDayUnitsFromSummary(array $summary): float
     {
+        if ($this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary)) {
+            return 0.0;
+        }
+
         if (is_numeric($summary['unworked_holiday_present_day_units'] ?? null)) {
             return round(max(0.0, (float) $summary['unworked_holiday_present_day_units']), 4);
         }
@@ -9318,7 +9404,7 @@ class PayslipService
         if ($units <= 0.0001) {
             $dailyDays = $this->cleanDailyComputationDays($summary['daily_computation_days'] ?? null);
             foreach ($dailyDays as $day) {
-                if (is_array($day) && $this->isUnworkedHolidayDay($day)) {
+                if (is_array($day) && $this->isUnworkedHolidayDay($day, $summary)) {
                     $units += 1.0;
                 }
             }

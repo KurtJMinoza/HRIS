@@ -955,7 +955,7 @@ function EmployeeLeaveSelfService() {
 
   function renderLeaveTable() {
     return (
-      <div className={cn('w-full min-w-0', requestModuleTableScrollWrapClass)}>
+      <div className={cn('w-full min-w-0 max-w-full', requestModuleTableScrollWrapClass)}>
         <table className={leaveEmployeeTableClass}>
           <colgroup>
             <col className="w-[9%]" />
@@ -1091,7 +1091,7 @@ function EmployeeLeaveSelfService() {
 
   return (
     <Motion.div
-      className="flex min-h-[calc(100vh-6rem)] min-w-0 max-w-full flex-col space-y-6 overflow-x-clip px-1 py-4 @sm:px-0 @sm:py-6"
+      className="flex min-h-[calc(100vh-6rem)] min-w-0 max-w-full flex-col space-y-6 overflow-x-hidden px-1 py-4 @sm:px-0 @sm:py-6"
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
@@ -1364,7 +1364,7 @@ function EmployeeLeaveSelfService() {
                 />
               ) : (
               <>
-              <div className="hidden min-h-[280px] md:block">{renderLeaveTable()}</div>
+              <div className="hidden w-full min-w-0 max-w-full overflow-hidden md:block">{renderLeaveTable()}</div>
               <div className="space-y-4 p-4 md:hidden">
                 {loading ? (
                   <div className="flex justify-center py-16">
