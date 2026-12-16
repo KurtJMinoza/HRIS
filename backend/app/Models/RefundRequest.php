@@ -92,6 +92,7 @@ class RefundRequest extends Model
 
     /** Refund reasons that must post as a separate payroll adjustment, never as Basic Pay. */
     public const NON_BASIC_PAYROLL_REFUND_REASONS = [
+        self::REASON_MISSING_HOLIDAY_PAY,
         self::REASON_GOVERNMENT_CONTRIBUTION_REFUND,
         self::REASON_SSS_REFUND,
         self::REASON_PAG_IBIG_REFUND,
@@ -136,11 +137,16 @@ class RefundRequest extends Model
             && in_array($reason, self::BASIC_PAY_CONNECTED_REFUND_REASONS, true);
     }
 
-    /** Refund reasons that land in the payroll report Holiday column (Excel/PDF). */
+    /** Refund reasons routed to the payroll report Holiday column. */
     public const HOLIDAY_PAY_REPORT_REASONS = [
         self::REASON_MISSING_HOLIDAY_PAY,
         self::REASON_INCORRECT_HOLIDAY_PAY,
         self::REASON_INCORRECT_REST_DAY_PREMIUM,
+    ];
+
+    /** Legacy reason suppressed from fixed semi-monthly display because salary already embeds it. */
+    public const FIXED_SEMI_MONTHLY_REFUND_REASONS_EXCLUDED_FROM_DISPLAY_GROSS = [
+        self::REASON_INCORRECT_HOLIDAY_PAY,
     ];
 
     public const STATUS_DRAFT = 'draft';
@@ -247,16 +253,11 @@ class RefundRequest extends Model
             ['value' => self::REASON_INCORRECT_UNDERTIME_DEDUCTION, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Incorrect Undertime Deduction'],
             ['value' => self::REASON_MISSING_OVERTIME, 'category' => self::CATEGORY_OVERTIME, 'label' => 'Missing Overtime'],
             ['value' => self::REASON_INCORRECT_OVERTIME_PAY, 'category' => self::CATEGORY_OVERTIME, 'label' => 'Incorrect Overtime Pay'],
-            ['value' => self::REASON_MISSING_HOLIDAY_PAY, 'category' => self::CATEGORY_HOLIDAY, 'label' => 'Missing Holiday Pay'],
-            ['value' => self::REASON_INCORRECT_HOLIDAY_PAY, 'category' => self::CATEGORY_HOLIDAY, 'label' => 'Incorrect Holiday Pay'],
+            ['value' => self::REASON_MISSING_HOLIDAY_PAY, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Missing Holiday Pay'],
             ['value' => self::REASON_MISSING_REST_DAY_PAY, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Rest-Day Pay'],
             ['value' => self::REASON_INCORRECT_REST_DAY_PREMIUM, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Incorrect Rest-Day Premium'],
             ['value' => self::REASON_MISSING_NIGHT_DIFFERENTIAL, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Night Differential'],
-            ['value' => self::REASON_INCORRECT_LEAVE_PAY, 'category' => self::CATEGORY_LEAVE, 'label' => 'Incorrect Leave Pay'],
-            ['value' => self::REASON_INCORRECT_LEAVE_DEDUCTION, 'category' => self::CATEGORY_LEAVE, 'label' => 'Incorrect Leave Deduction'],
-            ['value' => self::REASON_SCHEDULE_ERROR, 'category' => self::CATEGORY_SCHEDULE, 'label' => 'Schedule Error'],
-            ['value' => self::REASON_PAYROLL_COMPUTATION_ERROR, 'category' => self::CATEGORY_PAYROLL_COMPUTATION, 'label' => 'Payroll Computation Error'],
-            ['value' => self::REASON_OTHER, 'category' => self::CATEGORY_OTHER, 'label' => 'Other'],
+            ['value' => self::REASON_INCORRECT_LEAVE_PAY, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Incorrect Leave Pay'],
             ['value' => self::REASON_SALARY_REFUND, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Salary Refund'],
             ['value' => self::REASON_GOVERNMENT_CONTRIBUTION_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Government Contribution Refund'],
             ['value' => self::REASON_SSS_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'SSS Contribution Refund'],
@@ -271,13 +272,26 @@ class RefundRequest extends Model
 
     public static function categoriesForReason(string $reason): array
     {
-        foreach (self::reasonOptions() as $option) {
+        foreach (self::reasonOptionsIncludingRetired() as $option) {
             if ($option['value'] === $reason) {
                 return [$option['category']];
             }
         }
 
         return [self::CATEGORY_OTHER];
+    }
+
+    /** Hidden for new refund requests but retained for reading and reporting historical records. */
+    public static function reasonOptionsIncludingRetired(): array
+    {
+        return [
+            ...self::reasonOptions(),
+            ['value' => self::REASON_INCORRECT_HOLIDAY_PAY, 'category' => self::CATEGORY_HOLIDAY, 'label' => 'Incorrect Holiday Pay'],
+            ['value' => self::REASON_INCORRECT_LEAVE_DEDUCTION, 'category' => self::CATEGORY_LEAVE, 'label' => 'Incorrect Leave Deduction'],
+            ['value' => self::REASON_SCHEDULE_ERROR, 'category' => self::CATEGORY_SCHEDULE, 'label' => 'Schedule Error'],
+            ['value' => self::REASON_PAYROLL_COMPUTATION_ERROR, 'category' => self::CATEGORY_PAYROLL_COMPUTATION, 'label' => 'Payroll Computation Error'],
+            ['value' => self::REASON_OTHER, 'category' => self::CATEGORY_OTHER, 'label' => 'Other'],
+        ];
     }
 
     public static function generateRefundNumber(): string
@@ -337,7 +351,7 @@ class RefundRequest extends Model
             }
         }
 
-        foreach (self::reasonOptions() as $option) {
+        foreach (self::reasonOptionsIncludingRetired() as $option) {
             if ($option['value'] === $this->reason) {
                 return $option['label'];
             }

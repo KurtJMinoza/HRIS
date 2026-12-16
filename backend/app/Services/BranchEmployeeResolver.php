@@ -82,7 +82,10 @@ class BranchEmployeeResolver
             ])
             ->where(fn (Builder $query) => $this->branchMembershipScope($query, $branchId, $dateKey))
             ->orderByLastName()
-            ->get();
+            ->get()
+            // ponytail: defensive dedupe if membership ORs / eager loads ever multiply rows.
+            ->unique('id')
+            ->values();
     }
 
     /**
@@ -125,8 +128,35 @@ class BranchEmployeeResolver
     private function branchMembershipScope(Builder $query, int $branchId, string $dateKey): void
     {
         if (Schema::hasTable('employee_organization_assignments')) {
+            // Keep shared/temporary/acting and current primary rows. Drop leftover
+            // assignment_type=primary / is_primary=false links only when the employee
+            // already has an is_primary assignment on a different branch (duplicate roster).
             $query->whereHas('organizationAssignments', fn (Builder $q) => $this->activeAssignmentScope($q, $dateKey)
-                ->where('branch_id', $branchId));
+                ->where('branch_id', $branchId)
+                ->where(function (Builder $assignment) use ($branchId, $dateKey) {
+                    $assignment->where('is_primary', true)
+                        ->orWhereIn('assignment_type', [
+                            EmployeeOrganizationAssignment::TYPE_SHARED,
+                            EmployeeOrganizationAssignment::TYPE_TEMPORARY,
+                            EmployeeOrganizationAssignment::TYPE_ACTING,
+                        ])
+                        ->orWhereNotExists(function ($sub) use ($branchId, $dateKey) {
+                            $sub->selectRaw('1')
+                                ->from('employee_organization_assignments as primary_home')
+                                ->whereColumn('primary_home.employee_id', 'employee_organization_assignments.employee_id')
+                                ->where('primary_home.is_active', true)
+                                ->where('primary_home.is_primary', true)
+                                ->where('primary_home.branch_id', '!=', $branchId)
+                                ->where(function ($dates) use ($dateKey) {
+                                    $dates->whereNull('primary_home.effective_from')
+                                        ->orWhereDate('primary_home.effective_from', '<=', $dateKey);
+                                })
+                                ->where(function ($dates) use ($dateKey) {
+                                    $dates->whereNull('primary_home.effective_to')
+                                        ->orWhereDate('primary_home.effective_to', '>=', $dateKey);
+                                });
+                        });
+                }));
         }
 
         $query->orWhere('branch_id', $branchId)

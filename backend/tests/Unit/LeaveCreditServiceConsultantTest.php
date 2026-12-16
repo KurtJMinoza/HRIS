@@ -115,6 +115,27 @@ class LeaveCreditServiceConsultantTest extends TestCase
         $this->assertFalse($service->eligibleForPaidLeavePool($regular));
     }
 
+    public function test_eligibility_starts_on_the_hire_date_anniversary_in_app_timezone(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-02 00:00:00', 'Asia/Manila'));
+        $service = $this->service(allowPaidLeave: true);
+
+        $onAnniversary = new User([
+            'employment_status' => 'regular',
+            'hire_date' => '2025-12-02',
+        ]);
+        $beforeAnniversary = new User([
+            'employment_status' => 'regular',
+            'hire_date' => '2025-12-03',
+        ]);
+
+        $anchor = $service->leaveCreditsServiceAnchorDate($onAnniversary);
+        $this->assertSame('2025-12-02', $anchor?->toDateString());
+        $this->assertSame('Asia/Manila', $anchor?->getTimezone()->getName());
+        $this->assertTrue($service->eligibleForPaidLeavePool($onAnniversary));
+        $this->assertFalse($service->eligibleForPaidLeavePool($beforeAnniversary));
+    }
+
     public function test_status_effective_date_cannot_replace_a_missing_hire_date(): void
     {
         $service = $this->service(allowPaidLeave: true);

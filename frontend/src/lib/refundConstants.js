@@ -11,16 +11,11 @@ export const REFUND_REASONS = [
   { value: 'incorrect_undertime_deduction', category: 'attendance', label: 'Incorrect Undertime Deduction' },
   { value: 'missing_overtime', category: 'overtime', label: 'Missing Overtime' },
   { value: 'incorrect_overtime_pay', category: 'overtime', label: 'Incorrect Overtime Pay' },
-  { value: 'missing_holiday_pay', category: 'holiday', label: 'Missing Holiday Pay' },
-  { value: 'incorrect_holiday_pay', category: 'holiday', label: 'Incorrect Holiday Pay' },
+  { value: 'missing_holiday_pay', category: 'non_basic_payroll', label: 'Missing Holiday Pay' },
   { value: 'missing_rest_day_pay', category: 'attendance', label: 'Missing Rest-Day Pay' },
   { value: 'incorrect_rest_day_premium', category: 'attendance', label: 'Incorrect Rest-Day Premium' },
   { value: 'missing_night_differential', category: 'attendance', label: 'Missing Night Differential' },
-  { value: 'incorrect_leave_pay', category: 'leave', label: 'Incorrect Leave Pay' },
-  { value: 'incorrect_leave_deduction', category: 'leave', label: 'Incorrect Leave Deduction' },
-  { value: 'schedule_error', category: 'schedule', label: 'Schedule Error' },
-  { value: 'payroll_computation_error', category: 'payroll_computation', label: 'Payroll Computation Error' },
-  { value: 'other', category: 'other', label: 'Other' },
+  { value: 'incorrect_leave_pay', category: 'basic_pay', label: 'Incorrect Leave Pay' },
   { value: 'salary_refund', category: 'basic_pay', label: 'Salary Refund' },
   { value: 'government_contribution_refund', category: 'non_basic_payroll', label: 'Government Contribution Refund' },
   { value: 'sss_refund', category: 'non_basic_payroll', label: 'SSS Contribution Refund' },
@@ -31,8 +26,18 @@ export const REFUND_REASONS = [
   { value: 'custom_non_basic_payroll_refund', category: 'non_basic_payroll', label: 'Custom Payroll Refund' },
 ]
 
+// Retired options remain recognizable in historical payslip lines and refund details.
+const RETIRED_REFUND_REASONS = [
+  { value: 'incorrect_holiday_pay', label: 'Incorrect Holiday Pay' },
+  { value: 'incorrect_leave_deduction', label: 'Incorrect Leave Deduction' },
+  { value: 'schedule_error', label: 'Schedule Error' },
+  { value: 'payroll_computation_error', label: 'Payroll Computation Error' },
+  { value: 'other', label: 'Other' },
+]
+const ALL_REFUND_REASONS = [...REFUND_REASONS, ...RETIRED_REFUND_REASONS]
+
 /** Reasons that reference an existing approved leave request. */
-export const LEAVE_REASONS = new Set(['incorrect_leave_pay', 'incorrect_leave_deduction'])
+export const LEAVE_REASONS = new Set(['incorrect_leave_pay'])
 
 /** Normalize keyed or list-shaped component maps from the API. */
 export function refundComponentRows(components) {
@@ -50,6 +55,7 @@ export const BASIC_PAY_REPORT_REASONS = new Set([
 
 /** These reasons are posted as separate payroll refund lines and never as Basic Pay. */
 export const NON_BASIC_PAYROLL_REFUND_REASONS = new Set([
+  'missing_holiday_pay',
   'government_contribution_refund',
   'sss_refund',
   'pag_ibig_refund',
@@ -98,18 +104,18 @@ export function refundReasonSlugFromPayslipLine(line) {
   const normalizedParts = label.split(/\s+[—–-]\s+/)
   if (normalizedParts.length > 1) {
     const reasonLabel = normalizedParts.slice(1).join(' — ').trim()
-    const match = REFUND_REASONS.find((r) => r.label.toLowerCase() === reasonLabel.toLowerCase())
+    const match = ALL_REFUND_REASONS.find((r) => r.label.toLowerCase() === reasonLabel.toLowerCase())
     if (match) return match.value
   }
   const separator = ' — '
   const idx = label.indexOf(separator)
   if (idx >= 0) {
     const reasonLabel = label.slice(idx + separator.length).trim()
-    const match = REFUND_REASONS.find((r) => r.label.toLowerCase() === reasonLabel.toLowerCase())
+    const match = ALL_REFUND_REASONS.find((r) => r.label.toLowerCase() === reasonLabel.toLowerCase())
     if (match) return match.value
   }
 
-  const direct = REFUND_REASONS.find((r) => r.label.toLowerCase() === label.toLowerCase())
+  const direct = ALL_REFUND_REASONS.find((r) => r.label.toLowerCase() === label.toLowerCase())
   return direct?.value ?? ''
 }
 
@@ -156,18 +162,25 @@ export function refundComponentPayslipLine(componentKey, reasonLabel = '', reaso
 
 export function refundComponentReportColumn(componentKey, reason = '') {
   const reasonSlug = String(reason || '').trim().toLowerCase()
-  if (reasonSlug === 'incorrect_leave_pay') {
+  if (['incorrect_leave_pay', 'salary_refund'].includes(reasonSlug)) {
     return 'Basic Pay'
+  }
+  if (reasonSlug === 'missing_holiday_pay') {
+    return 'Refund - Missing Holiday Pay'
   }
   if (BASIC_PAY_REPORT_REASONS.has(reasonSlug)) {
     return 'Basic Pay'
+  }
+
+  if (componentKey === 'standalone_refund') {
+    return ALL_REFUND_REASONS.find((item) => item.value === reasonSlug)?.label || 'Payroll Refund'
   }
 
   return REFUND_COMPONENT_META[componentKey]?.reportColumn || 'Other'
 }
 
 export const REFUND_REASON_LABELS = Object.fromEntries(
-  REFUND_REASONS.map((r) => [r.value, r.label]),
+  ALL_REFUND_REASONS.map((r) => [r.value, r.label]),
 )
 
 /** Reasons that need corrected punch inputs. */
@@ -185,9 +198,6 @@ export const OVERTIME_REASONS = new Set(['missing_overtime', 'incorrect_overtime
 /** Reasons that allow a manual corrected amount (engine day values shown for reference). */
 export const MANUAL_AMOUNT_REASONS = new Set([
   'incorrect_leave_pay',
-  'incorrect_leave_deduction',
-  'payroll_computation_error',
-  'other',
 ])
 
 export const REFUND_STATUSES = {

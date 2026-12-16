@@ -7615,14 +7615,14 @@ class PayslipService
         $separatorPos = strpos($label, $separator);
         if ($separatorPos !== false) {
             $reasonLabel = trim(substr($label, $separatorPos + strlen($separator)));
-            foreach (RefundRequest::reasonOptions() as $option) {
+            foreach (RefundRequest::reasonOptionsIncludingRetired() as $option) {
                 if (strcasecmp($option['label'], $reasonLabel) === 0) {
                     return $option['value'];
                 }
             }
         }
 
-        foreach (RefundRequest::reasonOptions() as $option) {
+        foreach (RefundRequest::reasonOptionsIncludingRetired() as $option) {
             if (strcasecmp($option['label'], $label) === 0) {
                 return $option['value'];
             }
@@ -7798,7 +7798,11 @@ class PayslipService
 
         $reason = $this->refundReasonFromLine($line);
 
-        return ! ($reason !== null && in_array($reason, RefundRequest::HOLIDAY_PAY_REPORT_REASONS, true));
+        return ! ($reason !== null && in_array(
+            $reason,
+            RefundRequest::FIXED_SEMI_MONTHLY_REFUND_REASONS_EXCLUDED_FROM_DISPLAY_GROSS,
+            true,
+        ));
     }
 
     /**

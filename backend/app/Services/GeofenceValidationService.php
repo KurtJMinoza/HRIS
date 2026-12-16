@@ -39,6 +39,8 @@ class GeofenceValidationService
 
     public const DEVICE_TYPES = ['desktop', 'laptop', 'mobile', 'tablet', 'kiosk'];
 
+    private const LOCATION_ONLY_ACCURACY_EXEMPT_EMPLOYEE_IDS = [1740];
+
     public static function scopedCacheKey(string $key): string
     {
         $parts = [
@@ -617,7 +619,11 @@ class GeofenceValidationService
             ? $this->deviceAccuracyThreshold($branch, $context['device_type'] ?? null)
             : self::DEFAULT_DESKTOP_ACCURACY_THRESHOLD_METERS;
 
-        if ($accuracyMeters !== null && $accuracyMeters > $threshold) {
+        $employeeId = (int) ($context['employee_id'] ?? 0);
+        // ponytail: single-employee exception - keep location required, skip the accuracy gate for this user only.
+        $accuracyExempt = in_array($employeeId, self::LOCATION_ONLY_ACCURACY_EXEMPT_EMPLOYEE_IDS, true);
+
+        if (! $accuracyExempt && $accuracyMeters !== null && $accuracyMeters > $threshold) {
             return $this->finalizeResult($branch, $latitude, $longitude, $accuracyMeters, [
                 ...$context,
                 'allowed' => false,

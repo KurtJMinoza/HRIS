@@ -101,6 +101,8 @@ function formatLeaveWithPayDayUnits(lines, summary) {
 }
 
 function isUnworkedHolidayPayLine(line) {
+  if (isPayrollAdjustmentRefundLine(line)) return false
+
   const key = String(line?.key || '').trim().toLowerCase()
   const code = String(line?.component_code || '').trim().toUpperCase()
   const label = String(line?.label || line?.name || '').trim().toLowerCase()

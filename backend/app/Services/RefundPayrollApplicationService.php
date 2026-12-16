@@ -69,6 +69,17 @@ class RefundPayrollApplicationService
     public function componentLines(RefundRequest $refund): array
     {
         $components = $this->normalizedComponents($refund);
+        if ($refund->reason === RefundRequest::REASON_MISSING_HOLIDAY_PAY && $components !== []) {
+            // Older requests stored this reason as Basic Pay or Holiday Pay. Preserve its amount,
+            // but apply it as the requested non-basic refund.
+            foreach (['standalone_refund', 'holiday_premium_pay', 'regular_pay'] as $legacyKey) {
+                $difference = round((float) ($components[$legacyKey]['difference'] ?? 0), 2);
+                if (abs($difference) > 0.004) {
+                    $components = ['standalone_refund' => ['difference' => $difference]];
+                    break;
+                }
+            }
+        }
         $isOverpayment = $refund->direction === RefundRequest::DIRECTION_OVERPAYMENT;
         $reasonLabel = $this->payslipLabelForReason($refund);
         $lines = [];
@@ -142,13 +153,16 @@ class RefundPayrollApplicationService
             if ($refund->reason === RefundRequest::REASON_SALARY_REFUND) {
                 return 'Salary Refund';
             }
-
             return RefundRequest::attendanceRefundIncludedInBasicPayReason($refund->reason)
                 ? $defaultLabel
                 : 'Payroll Adjustment';
         }
 
         if ($componentKey === 'standalone_refund') {
+            if ($refund->reason === RefundRequest::REASON_MISSING_HOLIDAY_PAY) {
+                return $defaultLabel;
+            }
+
             return $defaultLabel;
         }
 
@@ -563,7 +577,8 @@ class RefundPayrollApplicationService
         }
 
         if ($applicationTiming === 'selected_payroll_cycle' && $cutoffStart !== null && $cutoffEnd !== null) {
-            return $from === $cutoffStart && $to === $cutoffEnd;
+            return ($from === $cutoffStart && $to === $cutoffEnd)
+                || $from > $cutoffEnd;
         }
 
         return $affectedFrom <= $to && $affectedTo >= $from;

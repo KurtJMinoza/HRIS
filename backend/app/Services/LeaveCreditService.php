@@ -292,7 +292,11 @@ class LeaveCreditService
         }
 
         if ($user->hire_date) {
-            return Carbon::parse($user->hire_date, $tz)->startOfDay();
+            $hireDate = $user->hire_date instanceof \DateTimeInterface
+                ? $user->hire_date->format('Y-m-d')
+                : (string) $user->hire_date;
+
+            return Carbon::parse($hireDate, $tz)->startOfDay();
         }
 
         return null;
@@ -353,7 +357,7 @@ class LeaveCreditService
             return 0.5;
         }
 
-        return count($this->billableWorkingDatesForUser($user, $startStr, $endStr));
+        return count($this->leaveCreditDatesForUser($user, $startStr, $endStr));
     }
 
     public function billableCreditDaysFromFields(string $type, $startDate, $endDate): float
@@ -983,6 +987,10 @@ class LeaveCreditService
             }
             $days = $this->billableCreditDays($leave);
             if ($days <= 0) {
+                $leave->leave_credits_charged = 0;
+                $leave->leave_unpaid_credit_days = 0;
+                $leave->save();
+
                 return;
             }
 
@@ -1058,6 +1066,15 @@ class LeaveCreditService
             return null;
         }
 
+        $creditDates = $this->leaveCreditDatesForUser(
+            $user,
+            $leave->start_date->toDateString(),
+            $leave->end_date->toDateString()
+        );
+        if ($creditDates === [] || ! in_array($dateKey, $creditDates, true)) {
+            return null;
+        }
+
         return $this->dateIsPaidLeavePortion($user, $leave, $dateKey) ? 'paid' : 'unpaid';
     }
 
@@ -1095,7 +1112,7 @@ class LeaveCreditService
             return false;
         }
 
-        $ordered = $this->billableWorkingDatesForUser(
+        $ordered = $this->leaveCreditDatesForUser(
             $user,
             $leave->start_date->toDateString(),
             $leave->end_date->toDateString()
@@ -1130,6 +1147,23 @@ class LeaveCreditService
                 return in_array($type, ['special_working', 'special_working_day'], true);
             }
         ));
+    }
+
+    /**
+     * Dates that draw from the leave-credit pool (chronological). Uses {@see billableWorkingDatesForUser()}
+     * when that set is non-empty. When a request only covers holiday rest-exempt days (e.g. vacation on
+     * Bonifacio Day), those scheduled days still consume credits and show as leave with pay.
+     *
+     * @return list<string>
+     */
+    private function leaveCreditDatesForUser(User $user, string $startDate, string $endDate): array
+    {
+        $withoutHoliday = $this->billableWorkingDatesForUser($user, $startDate, $endDate);
+        if ($withoutHoliday !== []) {
+            return $withoutHoliday;
+        }
+
+        return LeaveScheduleSupport::listWorkingDateStringsInRangeOrdered($user, $startDate, $endDate);
     }
 
     /**

@@ -1551,7 +1551,14 @@ export default function AdminGeofencing() {
     try {
       const data = await getBranchGeofences(branchId)
       const nextGeofences = data.geofences || []
-      const nextEmployees = data.employees || []
+      // Deduplicate by employee id — stale dual branch assignments used to list the same person twice.
+      const seenEmployeeIds = new Set()
+      const nextEmployees = (data.employees || []).filter((employee) => {
+        const id = String(employee?.id ?? '')
+        if (!id || seenEmployeeIds.has(id)) return false
+        seenEmployeeIds.add(id)
+        return true
+      })
       const branchName = data.branch?.branch_name || ''
       const preferredGeofence = options.preferredGeofenceId
         ? nextGeofences.find((geofence) => String(geofence.id) === String(options.preferredGeofenceId))

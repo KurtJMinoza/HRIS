@@ -1799,6 +1799,9 @@ class PayrollReportService
         }
 
         $reason = $this->refundReasonFromLine($line);
+        if ($reason === RefundRequest::REASON_MISSING_HOLIDAY_PAY) {
+            return 'other_earnings';
+        }
         if ($reason !== null && in_array($reason, RefundRequest::HOLIDAY_PAY_REPORT_REASONS, true)) {
             return 'holiday_pay';
         }
@@ -1877,14 +1880,14 @@ class PayrollReportService
         $separatorPos = strpos($label, $separator);
         if ($separatorPos !== false) {
             $reasonLabel = trim(substr($label, $separatorPos + strlen($separator)));
-            foreach (RefundRequest::reasonOptions() as $option) {
+            foreach (RefundRequest::reasonOptionsIncludingRetired() as $option) {
                 if (strcasecmp($option['label'], $reasonLabel) === 0) {
                     return $option['value'];
                 }
             }
         }
 
-        foreach (RefundRequest::reasonOptions() as $option) {
+        foreach (RefundRequest::reasonOptionsIncludingRetired() as $option) {
             if (strcasecmp($option['label'], $label) === 0) {
                 return $option['value'];
             }

@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Models\AttendanceLog;
+use App\Models\LeaveRequest;
 use App\Services\AttendancePresenceDisplayService;
 use App\Services\AttendanceStatusResolver;
 use Carbon\Carbon;
@@ -444,6 +445,39 @@ class AttendanceStatusResolverTest extends TestCase
         $this->assertNotSame('invalid_pair', $result['presence_issue']);
         $this->assertSame('08:05', $result['effective_time_in']?->format('H:i'));
         $this->assertSame('17:02', $result['effective_time_out']?->format('H:i'));
+    }
+
+    public function test_approved_leave_status_wins_on_regular_holiday(): void
+    {
+        $tz = config('attendance.timezone', 'Asia/Manila');
+        $dateKey = '2026-11-30';
+        $nowTz = Carbon::parse('2026-11-30 12:00:00', $tz);
+
+        $daySchedule = [
+            'in' => '08:00',
+            'out' => '17:00',
+            'break_minutes' => 60,
+            'grace_minutes' => 5,
+        ];
+
+        $leave = new LeaveRequest;
+        $leave->status = LeaveRequest::STATUS_APPROVED;
+
+        $result = $this->resolver->resolve(
+            dateKey: $dateKey,
+            todayDate: $dateKey,
+            nowTz: $nowTz,
+            effectiveSchedule: ['mon' => $daySchedule],
+            daySchedule: $daySchedule,
+            dayLogs: null,
+            correction: null,
+            holiday: ['name' => 'Bonifacio Day', 'type' => 'regular'],
+            leave: $leave,
+            isRestDay: false,
+            isFuture: false,
+        );
+
+        $this->assertSame(AttendanceStatusResolver::STATUS_LEAVE, $result['status']);
     }
 
 }

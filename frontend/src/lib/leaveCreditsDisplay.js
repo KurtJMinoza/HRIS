@@ -125,6 +125,15 @@ export function deriveLeaveCreditUsage(leave, context = {}) {
     }
   }
 
+  if (Number.isFinite(billable) && billable <= 0) {
+    return {
+      usesCredits: false,
+      label: 'No',
+      detail: 'No billable workdays (holiday or rest day in range)',
+      tone: 'muted',
+    }
+  }
+
   if (eligible === true && Number.isFinite(billable) && billable > 0) {
     return {
       usesCredits: true,
@@ -134,7 +143,12 @@ export function deriveLeaveCreditUsage(leave, context = {}) {
     }
   }
 
-  if ((eligible !== false || status === 'approved') && Number.isFinite(inferredDays) && inferredDays > 0) {
+  if (
+    billable == null
+    && (eligible !== false || status === 'approved')
+    && Number.isFinite(inferredDays)
+    && inferredDays > 0
+  ) {
     return {
       usesCredits: true,
       label: `Uses ${inferredDays} ${pluralCreditLabel(inferredDays)}`,
