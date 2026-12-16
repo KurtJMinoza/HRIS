@@ -253,7 +253,7 @@ class RefundController extends Controller
     public function update(Request $request, int $id): JsonResponse
     {
         $refund = RefundRequest::findOrFail($id);
-        $input = $this->validatePayload($request);
+        $input = $this->validatePayload($request, $refund);
         /** @var User $actor */
         $actor = $request->user();
         $submit = $request->boolean('submit');
@@ -431,9 +431,13 @@ class RefundController extends Controller
         ]);
     }
 
-    private function validatePayload(Request $request): array
+    private function validatePayload(Request $request, ?RefundRequest $existing = null): array
     {
         $reasons = array_column(RefundRequest::reasonOptions(), 'value');
+        if ($existing !== null && $existing->reason !== null && $existing->reason !== '') {
+            $reasons[] = $existing->reason;
+            $reasons = array_values(array_unique($reasons));
+        }
         $validated = $request->validate([
             'employee_id' => ['required', 'integer', 'exists:users,id'],
             'reason' => ['required', 'string', Rule::in($reasons)],

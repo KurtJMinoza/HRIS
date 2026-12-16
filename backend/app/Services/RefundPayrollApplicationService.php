@@ -153,9 +153,11 @@ class RefundPayrollApplicationService
             if ($refund->reason === RefundRequest::REASON_SALARY_REFUND) {
                 return 'Salary Refund';
             }
-            return RefundRequest::attendanceRefundIncludedInBasicPayReason($refund->reason)
-                ? $defaultLabel
-                : 'Payroll Adjustment';
+            if (RefundRequest::attendanceRefundIncludedInBasicPayReason($refund->reason)) {
+                return $this->payslipLabelForReason($refund);
+            }
+
+            return 'Payroll Adjustment';
         }
 
         if ($componentKey === 'standalone_refund') {

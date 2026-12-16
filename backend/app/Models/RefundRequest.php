@@ -103,11 +103,22 @@ class RefundRequest extends Model
         self::REASON_CUSTOM_NON_BASIC_PAYROLL_REFUND,
     ];
 
+    /** Reasons removed from Create Refund; retained for legacy requests and report label lookup. */
+    public const REASONS_HIDDEN_FROM_CREATE = [
+        self::REASON_MISSING_TIME_IN,
+        self::REASON_MISSING_TIME_OUT,
+        self::REASON_MISSING_REST_DAY_PAY,
+        self::REASON_INCORRECT_REST_DAY_PREMIUM,
+        self::REASON_MISSING_NIGHT_DIFFERENTIAL,
+    ];
+
     /** Refund reasons that land in the payroll report Basic Pay column (Excel/PDF). */
     public const BASIC_PAY_REPORT_REASONS = [
         self::REASON_MISSING_TIME_IN,
         self::REASON_MISSING_TIME_OUT,
         self::REASON_MISSING_ATTENDANCE,
+        self::REASON_INCORRECT_LATE_DEDUCTION,
+        self::REASON_INCORRECT_UNDERTIME_DEDUCTION,
     ];
 
     /** Refund reasons that are part of Basic Pay, including leave-pay adjustments shown as a Basic Pay breakdown. */
@@ -123,6 +134,38 @@ class RefundRequest extends Model
     {
         return $reason !== null
             && in_array($reason, self::BASIC_PAY_REPORT_REASONS, true);
+    }
+
+    /** Payroll Excel detail columns for basic-pay attendance refunds (amounts still roll into Basic Pay). */
+    public static function basicPayAttendanceRefundReportColumns(): array
+    {
+        return [
+            self::REASON_MISSING_ATTENDANCE => ['key' => 'refund_missing_attendance', 'label' => 'Refund - Missing Attendance'],
+            self::REASON_INCORRECT_LATE_DEDUCTION => ['key' => 'refund_incorrect_late_deduction', 'label' => 'Refund - Incorrect Late Deduction'],
+            self::REASON_INCORRECT_UNDERTIME_DEDUCTION => ['key' => 'refund_incorrect_undertime_deduction', 'label' => 'Refund - Incorrect Undertime Deduction'],
+            self::REASON_MISSING_TIME_IN => ['key' => 'refund_missing_time_in', 'label' => 'Refund - Missing Time In'],
+            self::REASON_MISSING_TIME_OUT => ['key' => 'refund_missing_time_out', 'label' => 'Refund - Missing Time Out'],
+        ];
+    }
+
+    public static function basicPayAttendanceRefundReportRowKey(?string $reason): ?string
+    {
+        if ($reason === null) {
+            return null;
+        }
+
+        return self::basicPayAttendanceRefundReportColumns()[$reason]['key'] ?? null;
+    }
+
+    /** @return array<string, float> */
+    public static function emptyBasicPayAttendanceRefundReportAmounts(): array
+    {
+        $amounts = [];
+        foreach (self::basicPayAttendanceRefundReportColumns() as $meta) {
+            $amounts[$meta['key']] = 0.0;
+        }
+
+        return $amounts;
     }
 
     public static function isNonBasicPayrollRefundReason(?string $reason): bool
@@ -246,19 +289,14 @@ class RefundRequest extends Model
     public static function reasonOptions(): array
     {
         return [
-            ['value' => self::REASON_MISSING_TIME_IN, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Time In'],
-            ['value' => self::REASON_MISSING_TIME_OUT, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Time Out'],
-            ['value' => self::REASON_MISSING_ATTENDANCE, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Attendance'],
-            ['value' => self::REASON_INCORRECT_LATE_DEDUCTION, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Incorrect Late Deduction'],
-            ['value' => self::REASON_INCORRECT_UNDERTIME_DEDUCTION, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Incorrect Undertime Deduction'],
+            ['value' => self::REASON_SALARY_REFUND, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Salary Refund'],
+            ['value' => self::REASON_MISSING_ATTENDANCE, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Missing Attendance'],
+            ['value' => self::REASON_INCORRECT_LATE_DEDUCTION, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Incorrect Late Deduction'],
+            ['value' => self::REASON_INCORRECT_UNDERTIME_DEDUCTION, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Incorrect Undertime Deduction'],
+            ['value' => self::REASON_INCORRECT_LEAVE_PAY, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Incorrect Leave Pay'],
             ['value' => self::REASON_MISSING_OVERTIME, 'category' => self::CATEGORY_OVERTIME, 'label' => 'Missing Overtime'],
             ['value' => self::REASON_INCORRECT_OVERTIME_PAY, 'category' => self::CATEGORY_OVERTIME, 'label' => 'Incorrect Overtime Pay'],
             ['value' => self::REASON_MISSING_HOLIDAY_PAY, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Missing Holiday Pay'],
-            ['value' => self::REASON_MISSING_REST_DAY_PAY, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Rest-Day Pay'],
-            ['value' => self::REASON_INCORRECT_REST_DAY_PREMIUM, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Incorrect Rest-Day Premium'],
-            ['value' => self::REASON_MISSING_NIGHT_DIFFERENTIAL, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Night Differential'],
-            ['value' => self::REASON_INCORRECT_LEAVE_PAY, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Incorrect Leave Pay'],
-            ['value' => self::REASON_SALARY_REFUND, 'category' => self::CATEGORY_BASIC_PAY, 'label' => 'Salary Refund'],
             ['value' => self::REASON_GOVERNMENT_CONTRIBUTION_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Government Contribution Refund'],
             ['value' => self::REASON_SSS_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'SSS Contribution Refund'],
             ['value' => self::REASON_PAG_IBIG_REFUND, 'category' => self::CATEGORY_NON_BASIC_PAYROLL, 'label' => 'Pag-IBIG Contribution Refund'],
@@ -286,6 +324,11 @@ class RefundRequest extends Model
     {
         return [
             ...self::reasonOptions(),
+            ['value' => self::REASON_MISSING_TIME_IN, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Time In'],
+            ['value' => self::REASON_MISSING_TIME_OUT, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Time Out'],
+            ['value' => self::REASON_MISSING_REST_DAY_PAY, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Rest-Day Pay'],
+            ['value' => self::REASON_INCORRECT_REST_DAY_PREMIUM, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Incorrect Rest-Day Premium'],
+            ['value' => self::REASON_MISSING_NIGHT_DIFFERENTIAL, 'category' => self::CATEGORY_ATTENDANCE, 'label' => 'Missing Night Differential'],
             ['value' => self::REASON_INCORRECT_HOLIDAY_PAY, 'category' => self::CATEGORY_HOLIDAY, 'label' => 'Incorrect Holiday Pay'],
             ['value' => self::REASON_INCORRECT_LEAVE_DEDUCTION, 'category' => self::CATEGORY_LEAVE, 'label' => 'Incorrect Leave Deduction'],
             ['value' => self::REASON_SCHEDULE_ERROR, 'category' => self::CATEGORY_SCHEDULE, 'label' => 'Schedule Error'],

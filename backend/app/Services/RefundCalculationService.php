@@ -600,7 +600,7 @@ class RefundCalculationService
 
     private function assertReasonKnown(string $reason): void
     {
-        foreach (RefundRequest::reasonOptions() as $option) {
+        foreach (RefundRequest::reasonOptionsIncludingRetired() as $option) {
             if ($option['value'] === $reason) {
                 return;
             }

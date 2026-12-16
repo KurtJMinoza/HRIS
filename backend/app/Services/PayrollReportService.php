@@ -94,6 +94,7 @@ class PayrollReportService
             $payload = $this->expandOtherExcelColumns($payload);
             $payload = $this->removeDeductionColumnsFromPayrollExcel($payload);
             $payload = $this->appendIncorrectLeavePayRefundColumn($payload);
+            $payload = $this->appendBasicPayAttendanceRefundColumns($payload);
             $payload = $this->appendRefundTotalColumns($payload);
         }
         $columns = $payload['columns'];
@@ -401,6 +402,7 @@ class PayrollReportService
             $payload = $this->expandOtherExcelColumns($payload);
             $payload = $this->removeDeductionColumnsFromPayrollExcel($payload);
             $payload = $this->appendIncorrectLeavePayRefundColumn($payload);
+            $payload = $this->appendBasicPayAttendanceRefundColumns($payload);
             $payload = $this->appendRefundTotalColumns($payload);
         }
         $columns = $payload['columns'];
@@ -593,6 +595,52 @@ class PayrollReportService
 
         $totals = $payload['totals'] ?? [];
         $totals['incorrect_leave_pay_refund'] = $amount;
+        $payload['columns'] = $columns;
+        $payload['totals'] = $totals;
+
+        return $payload;
+    }
+
+    /** Show each basic-pay attendance refund type on its own Payroll Excel column. */
+    private function appendBasicPayAttendanceRefundColumns(array $payload): array
+    {
+        $columnsToAdd = [];
+        foreach (RefundRequest::basicPayAttendanceRefundReportColumns() as $meta) {
+            $key = $meta['key'];
+            $amount = round(collect($payload['rows'] ?? [])->sum(
+                fn (array $row): float => (float) ($row[$key] ?? 0),
+            ), 2);
+            if ($amount <= 0.004) {
+                continue;
+            }
+            $columnsToAdd[] = [
+                'key' => $key,
+                'label' => $meta['label'],
+                'subtitle' => 'Included in Basic Pay',
+                'group' => 'Earnings',
+                'class' => 'num earnings',
+            ];
+        }
+        if ($columnsToAdd === []) {
+            return $payload;
+        }
+
+        $columns = array_values(array_filter(
+            $payload['columns'] ?? [],
+            static fn (array $column): bool => ($column['key'] ?? '') !== 'attendance_refund',
+        ));
+        $basicPayIndex = array_search('regular_basic_pay', array_column($columns, 'key'), true);
+        array_splice($columns, $basicPayIndex === false ? count($columns) : $basicPayIndex, 0, $columnsToAdd);
+
+        $totals = $payload['totals'] ?? [];
+        unset($totals['attendance_refund']);
+        foreach ($columnsToAdd as $column) {
+            $key = $column['key'];
+            $totals[$key] = round(collect($payload['rows'] ?? [])->sum(
+                fn (array $row): float => (float) ($row[$key] ?? 0),
+            ), 2);
+        }
+
         $payload['columns'] = $columns;
         $payload['totals'] = $totals;
 
@@ -1183,6 +1231,7 @@ class PayrollReportService
             'paid_leave' => 0.0,
             'other_earnings' => 0.0,
         ];
+        $basicPayAttendanceRefundAmounts = RefundRequest::emptyBasicPayAttendanceRefundReportAmounts();
         $otherEarningDetails = [];
         $otherEarningDetailLabels = [];
         foreach ($rawEarningLines as $line) {
@@ -1239,6 +1288,15 @@ class PayrollReportService
                 }
                 $bucket = $this->refundEarningBucket($line);
                 $refundBucketTotals[$bucket] = round($refundBucketTotals[$bucket] + $amount, 2);
+                if ($bucket === 'regular_basic_pay') {
+                    $detailKey = RefundRequest::basicPayAttendanceRefundReportRowKey($this->refundReasonFromLine($line));
+                    if ($detailKey !== null) {
+                        $basicPayAttendanceRefundAmounts[$detailKey] = round(
+                            $basicPayAttendanceRefundAmounts[$detailKey] + $amount,
+                            2,
+                        );
+                    }
+                }
                 if (in_array($bucket, ['other_earnings', 'holiday_pay'], true)) {
                     $this->accumulateOtherEarningDetail($otherEarningDetails, $otherEarningDetailLabels, $line, $amount);
                 }
@@ -1367,7 +1425,7 @@ class PayrollReportService
             ? trim((string) ($employee->employee_code ?? ''))
             : trim((string) data_get($snapshot, 'employee.employee_code', ''));
 
-        return array_merge($earnings, $deductions, $detailedDeductions['amounts'], [
+        return array_merge($earnings, $deductions, $detailedDeductions['amounts'], $basicPayAttendanceRefundAmounts, [
             'attendance_refund' => $attendanceRefund,
             'leave_with_pay' => $leaveWithPay,
             'employee_id' => $employeeCode !== '' ? $employeeCode : '—',

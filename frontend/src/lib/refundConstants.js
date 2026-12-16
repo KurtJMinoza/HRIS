@@ -3,20 +3,25 @@
  * Mirrors backend App\Models\RefundRequest constants — keep both in sync.
  */
 
+/** Reasons removed from Create Refund; kept for legacy payslips and detail views. */
+export const REFUND_REASONS_HIDDEN_FROM_CREATE = new Set([
+  'missing_time_in',
+  'missing_time_out',
+  'missing_rest_day_pay',
+  'incorrect_rest_day_premium',
+  'missing_night_differential',
+])
+
+/** Options shown in Create Refund / Adjustment — mirrors RefundRequest::reasonOptions(). */
 export const REFUND_REASONS = [
-  { value: 'missing_time_in', category: 'attendance', label: 'Missing Time In' },
-  { value: 'missing_time_out', category: 'attendance', label: 'Missing Time Out' },
-  { value: 'missing_attendance', category: 'attendance', label: 'Missing Attendance' },
-  { value: 'incorrect_late_deduction', category: 'attendance', label: 'Incorrect Late Deduction' },
-  { value: 'incorrect_undertime_deduction', category: 'attendance', label: 'Incorrect Undertime Deduction' },
+  { value: 'salary_refund', category: 'basic_pay', label: 'Salary Refund' },
+  { value: 'missing_attendance', category: 'basic_pay', label: 'Missing Attendance' },
+  { value: 'incorrect_late_deduction', category: 'basic_pay', label: 'Incorrect Late Deduction' },
+  { value: 'incorrect_undertime_deduction', category: 'basic_pay', label: 'Incorrect Undertime Deduction' },
+  { value: 'incorrect_leave_pay', category: 'basic_pay', label: 'Incorrect Leave Pay' },
   { value: 'missing_overtime', category: 'overtime', label: 'Missing Overtime' },
   { value: 'incorrect_overtime_pay', category: 'overtime', label: 'Incorrect Overtime Pay' },
   { value: 'missing_holiday_pay', category: 'non_basic_payroll', label: 'Missing Holiday Pay' },
-  { value: 'missing_rest_day_pay', category: 'attendance', label: 'Missing Rest-Day Pay' },
-  { value: 'incorrect_rest_day_premium', category: 'attendance', label: 'Incorrect Rest-Day Premium' },
-  { value: 'missing_night_differential', category: 'attendance', label: 'Missing Night Differential' },
-  { value: 'incorrect_leave_pay', category: 'basic_pay', label: 'Incorrect Leave Pay' },
-  { value: 'salary_refund', category: 'basic_pay', label: 'Salary Refund' },
   { value: 'government_contribution_refund', category: 'non_basic_payroll', label: 'Government Contribution Refund' },
   { value: 'sss_refund', category: 'non_basic_payroll', label: 'SSS Contribution Refund' },
   { value: 'pag_ibig_refund', category: 'non_basic_payroll', label: 'Pag-IBIG Contribution Refund' },
@@ -26,7 +31,14 @@ export const REFUND_REASONS = [
   { value: 'custom_non_basic_payroll_refund', category: 'non_basic_payroll', label: 'Custom Payroll Refund' },
 ]
 
-// Retired options remain recognizable in historical payslip lines and refund details.
+// Retired and hidden options remain recognizable in historical payslip lines and refund details.
+const HIDDEN_LEGACY_REFUND_REASONS = [
+  { value: 'missing_time_in', category: 'attendance', label: 'Missing Time In' },
+  { value: 'missing_time_out', category: 'attendance', label: 'Missing Time Out' },
+  { value: 'missing_rest_day_pay', category: 'attendance', label: 'Missing Rest-Day Pay' },
+  { value: 'incorrect_rest_day_premium', category: 'attendance', label: 'Incorrect Rest-Day Premium' },
+  { value: 'missing_night_differential', category: 'attendance', label: 'Missing Night Differential' },
+]
 const RETIRED_REFUND_REASONS = [
   { value: 'incorrect_holiday_pay', label: 'Incorrect Holiday Pay' },
   { value: 'incorrect_leave_deduction', label: 'Incorrect Leave Deduction' },
@@ -34,7 +46,7 @@ const RETIRED_REFUND_REASONS = [
   { value: 'payroll_computation_error', label: 'Payroll Computation Error' },
   { value: 'other', label: 'Other' },
 ]
-const ALL_REFUND_REASONS = [...REFUND_REASONS, ...RETIRED_REFUND_REASONS]
+const ALL_REFUND_REASONS = [...REFUND_REASONS, ...HIDDEN_LEGACY_REFUND_REASONS, ...RETIRED_REFUND_REASONS]
 
 /** Reasons that reference an existing approved leave request. */
 export const LEAVE_REASONS = new Set(['incorrect_leave_pay'])
@@ -51,6 +63,8 @@ export const BASIC_PAY_REPORT_REASONS = new Set([
   'missing_time_in',
   'missing_time_out',
   'missing_attendance',
+  'incorrect_late_deduction',
+  'incorrect_undertime_deduction',
 ])
 
 /** These reasons are posted as separate payroll refund lines and never as Basic Pay. */
@@ -89,10 +103,26 @@ export const REFUND_COMPONENT_META = {
 export function regularPayRefundPayslipComponentLabel(reasonSlug = '') {
   const slug = String(reasonSlug || '').trim().toLowerCase()
   if (slug === 'salary_refund') return 'Salary Refund'
+  if (BASIC_PAY_REPORT_REASONS.has(slug) && REFUND_REASON_LABELS[slug]) {
+    return REFUND_REASON_LABELS[slug]
+  }
   if (ATTENDANCE_REFUND_INCLUDED_IN_BASIC_PAY_REASONS.has(slug)) {
     return 'Attendance Refund'
   }
   return 'Payroll Adjustment'
+}
+
+export function basicPayAttendanceRefundDisplayLabel(line) {
+  const slug = refundReasonSlugFromPayslipLine(line)
+  if (slug && REFUND_REASON_LABELS[slug]) {
+    return REFUND_REASON_LABELS[slug]
+  }
+  const label = String(line?.label || line?.name || '').trim()
+  const parts = label.split(/\s+[—–-]\s+/)
+  if (parts.length > 1) {
+    return parts.slice(1).join(' — ').trim()
+  }
+  return label || 'Payroll Adjustment'
 }
 
 export function refundReasonSlugFromPayslipLine(line) {

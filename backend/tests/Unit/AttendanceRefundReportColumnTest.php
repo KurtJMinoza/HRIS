@@ -170,27 +170,30 @@ class AttendanceRefundReportColumnTest extends TestCase
         $this->assertEqualsWithDelta(11499.97, (float) $row['gross_earnings'], 0.02);
     }
 
-    public function test_late_deduction_refund_not_counted_as_attendance_refund_breakdown(): void
+    public function test_late_deduction_refund_included_in_basic_pay_not_gross_twice(): void
     {
+        $refund = 500.0;
+        $regular = 10000.0;
         $payslip = new Payslip;
         $payslip->forceFill([
             'status' => Payslip::STATUS_FINALIZED,
-            'gross_pay' => 10500.0,
+            'gross_pay' => round($regular + $refund, 2),
             'total_deductions' => 0,
-            'net_pay' => 10500.0,
+            'net_pay' => round($regular + $refund, 2),
             'snapshot' => [
                 'summary' => [
-                    'display_gross_pay' => 10500.0,
-                    'display_net_pay' => 10500.0,
+                    'payroll_report_v2' => true,
+                    'display_gross_pay' => round($regular + $refund, 2),
+                    'display_net_pay' => round($regular + $refund, 2),
                     'daily_computation_earning_lines' => [[
                         'key' => 'daily:regular_pay',
                         'label' => 'Regular pay',
-                        'amount' => 10000.0,
+                        'amount' => $regular,
                     ]],
                     'payslip_earning_lines' => [[
                         'key' => 'refund_basic_pay',
                         'label' => 'Attendance Refund — Incorrect Late Deduction',
-                        'amount' => 500.0,
+                        'amount' => $refund,
                         'component_code' => 'refund_basic_pay',
                         'source' => 'basic_pay',
                         'metadata' => ['reason' => 'incorrect_late_deduction'],
@@ -201,9 +204,10 @@ class AttendanceRefundReportColumnTest extends TestCase
 
         $row = $this->rowForPayslip($payslip);
 
-        $this->assertEqualsWithDelta(0.0, (float) $row['attendance_refund'], 0.02);
-        $this->assertEqualsWithDelta(10000.0, (float) $row['regular_basic_pay'], 0.02);
-        $this->assertEqualsWithDelta(500.0, (float) $row['other_earnings'], 0.02);
+        $this->assertEqualsWithDelta($refund, (float) $row['attendance_refund'], 0.02);
+        $this->assertEqualsWithDelta($refund, (float) $row['refund_incorrect_late_deduction'], 0.02);
+        $this->assertEqualsWithDelta($regular + $refund, (float) $row['regular_basic_pay'], 0.02);
+        $this->assertEqualsWithDelta($regular + $refund, (float) $row['gross_earnings'], 0.02);
     }
 
     public function test_leave_with_pay_breakdown_included_in_basic_not_gross_twice(): void

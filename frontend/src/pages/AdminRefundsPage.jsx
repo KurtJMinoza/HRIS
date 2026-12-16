@@ -102,7 +102,6 @@ const refundModalHintClass = 'text-[13px] leading-relaxed text-muted-foreground'
 
 const REFUND_REASON_GROUP_LABELS = {
   basic_pay: 'Basic Pay',
-  attendance: 'Attendance',
   overtime: 'Overtime',
   holiday: 'Holiday',
   leave: 'Leave',

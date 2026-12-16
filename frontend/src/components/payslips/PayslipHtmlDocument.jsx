@@ -3,6 +3,7 @@ import { companyLogoUrl } from '@/api'
 import { displayCompanyAddress, displayCompanyTin } from '@/lib/payslipCompanyDisplay'
 import { HIDDEN_PAYSLIP_AMOUNT } from '@/lib/payslipAmountPrivacy'
 import {
+  basicPayAttendanceRefundDisplayLabel,
   isAttendanceRefundIncludedInBasicPayLine,
   isIncorrectLeavePayRefundLine,
   isSalaryRefundLine,
@@ -344,18 +345,26 @@ export function PayslipHtmlDocument({ data, isPreviewMode = false, hideAmounts =
     return { coreEarnings: fallback, basicPayRefunds: [], leaveWithPayLines: [], otherPayrollAdjustments: [] }
   }, [dailyComputationEarnings, earnings, isConsultantPayroll, isExecomPayroll, summary])
 
+  const attendanceRefundLines = useMemo(
+    () => displayEarnings.basicPayRefunds.filter((line) => {
+      if (isIncorrectLeavePayRefundLine(line) || isSalaryRefundLine(line)) {
+        return false
+      }
+      return isAttendanceRefundIncludedInBasicPayLine(line)
+    }),
+    [displayEarnings.basicPayRefunds],
+  )
+
   const attendanceRefundTotal = useMemo(() => {
     const fromSummary = Number(summary?.attendance_refund ?? NaN)
-    if (displayEarnings.basicPayRefunds.length > 0) {
-      return displayEarnings.basicPayRefunds.reduce(
-        (sum, line) => sum + (!isIncorrectLeavePayRefundLine(line) && !isSalaryRefundLine(line)
-          ? Number(line?.display_amount ?? line?.amount ?? 0)
-          : 0),
+    if (attendanceRefundLines.length > 0) {
+      return attendanceRefundLines.reduce(
+        (sum, line) => sum + Number(line?.display_amount ?? line?.amount ?? 0),
         0,
       )
     }
     return Number.isFinite(fromSummary) ? Math.max(0, fromSummary) : 0
-  }, [displayEarnings.basicPayRefunds, summary?.attendance_refund])
+  }, [attendanceRefundLines, summary?.attendance_refund])
 
   const salaryRefundTotal = useMemo(
     () => displayEarnings.basicPayRefunds.reduce(
@@ -700,7 +709,35 @@ export function PayslipHtmlDocument({ data, isPreviewMode = false, hideAmounts =
                         ) : null}
                         {isRegularPayLine && basicPayIncludedAdjustments > 0.0001 ? (
                           <>
-                            {attendanceRefundTotal > 0.0001 ? (
+                            {attendanceRefundLines.length > 0 ? (
+                              <>
+                                {attendanceRefundLines.map((line, refundIdx) => {
+                                  const lineAmount = Number(line?.display_amount ?? line?.amount ?? 0)
+                                  if (lineAmount <= 0.0001) return null
+                                  const lineKey = [
+                                    line?.component_code,
+                                    line?.metadata?.refund_request_id,
+                                    refundIdx,
+                                  ].filter(Boolean).join('-')
+                                  return (
+                                    <tr key={`attendance-refund-${lineKey}`} className="bg-slate-50/45">
+                                      <td className="py-1.5 pl-6 pr-2 text-[13px] text-[#0A0A0A]/70">
+                                        {basicPayAttendanceRefundDisplayLabel(line)}
+                                      </td>
+                                      <td className="px-2 py-1.5 text-center text-[12px] tabular-nums text-[#0A0A0A]/60">—</td>
+                                      <td className="py-1.5 pl-2 pr-3 text-right text-[13px] font-semibold tabular-nums text-[#0A0A0A]">
+                                        {displayAmount(lineAmount)}
+                                      </td>
+                                    </tr>
+                                  )
+                                })}
+                                <tr className="border-b border-slate-100 bg-slate-50/35">
+                                  <td colSpan={3} className="px-8 py-1 text-[11px] leading-relaxed text-[#0A0A0A]/55">
+                                    Included in Basic Pay
+                                  </td>
+                                </tr>
+                              </>
+                            ) : attendanceRefundTotal > 0.0001 ? (
                               <>
                                 <tr className="bg-slate-50/45">
                                   <td className="py-1.5 pl-6 pr-2 text-[13px] text-[#0A0A0A]/70">Attendance Refund</td>

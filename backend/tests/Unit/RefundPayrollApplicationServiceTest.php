@@ -89,7 +89,7 @@ class RefundPayrollApplicationServiceTest extends TestCase
 
         $this->assertCount(1, $lines);
         $this->assertSame('earning', $lines[0]['line_type']);
-        $this->assertSame('Attendance Refund — Missing Attendance', $lines[0]['label']);
+        $this->assertSame('Missing Attendance', $lines[0]['label']);
         $this->assertSame(5000.0, $lines[0]['amount']);
     }
 
