@@ -21,8 +21,8 @@ const preferredPort = Number.parseInt(process.env.FRONTEND_DEV_PORT || '5173', 1
 const portRangeEnd = Number.parseInt(process.env.FRONTEND_DEV_PORT_END || String(preferredPort + 10), 10);
 
 function resolvePort() {
+  freeListeningPort(preferredPort, { label: 'frontend-dev' });
   for (let port = preferredPort; port <= portRangeEnd; port += 1) {
-    freeListeningPort(port, { label: 'frontend-dev' });
     if (!isPortInUse(port)) {
       if (port !== preferredPort) {
         console.warn(

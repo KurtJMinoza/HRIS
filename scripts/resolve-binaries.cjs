@@ -4,22 +4,30 @@ const path = require('path');
 
 /**
  * Resolve PHP/Python/Node paths for PM2 on Windows (avoids bare "python" ENOENT).
+ * ponytail: never use `cmd /c where` — it spawns a visible console on every PM2 app boot.
  */
 function resolveBinary(envKey, fallback, names) {
   if (process.env[envKey]) {
     return process.env[envKey];
   }
 
+  const cacheKey = `__HR_RESOLVED_${envKey}`;
+  if (process.env[cacheKey]) {
+    return process.env[cacheKey];
+  }
+
   const isWin = process.platform === 'win32';
   if (!isWin) {
+    process.env[cacheKey] = fallback;
     return fallback;
   }
 
   for (const name of names) {
     try {
-      const output = execSync(`cmd /c where ${name}`, {
+      const output = execSync(`where.exe ${name}`, {
         encoding: 'utf8',
         windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
       });
       const lines = output
         .split(/\r?\n/)
@@ -29,9 +37,11 @@ function resolveBinary(envKey, fallback, names) {
         (line) => !line.includes('WindowsApps') && fs.existsSync(line),
       );
       if (preferred) {
+        process.env[cacheKey] = preferred;
         return preferred;
       }
       if (lines[0] && fs.existsSync(lines[0])) {
+        process.env[cacheKey] = lines[0];
         return lines[0];
       }
     } catch (_) {
@@ -40,7 +50,11 @@ function resolveBinary(envKey, fallback, names) {
   }
 
   try {
-    const output = execSync('py -0p', { encoding: 'utf8', windowsHide: true });
+    const output = execSync('py -0p', {
+      encoding: 'utf8',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
     const lines = output
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -48,6 +62,7 @@ function resolveBinary(envKey, fallback, names) {
     for (const line of lines) {
       const match = line.match(/([A-Za-z]:\\[^\\]+(?:\\[^\\]+)*\\python\.exe)\s*$/i);
       if (match && fs.existsSync(match[1])) {
+        process.env[cacheKey] = match[1];
         return match[1];
       }
     }
@@ -64,6 +79,7 @@ function resolveBinary(envKey, fallback, names) {
       for (const version of versions) {
         const candidate = path.join(pythonRoot, version, 'python.exe');
         if (fs.existsSync(candidate)) {
+          process.env[cacheKey] = candidate;
           return candidate;
         }
       }
@@ -72,6 +88,7 @@ function resolveBinary(envKey, fallback, names) {
     }
   }
 
+  process.env[cacheKey] = fallback;
   return fallback;
 }
 

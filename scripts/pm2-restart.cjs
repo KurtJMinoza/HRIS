@@ -13,7 +13,7 @@ try {
   // best-effort
 }
 
-execSync('node ./scripts/ensure-redis-windows.cjs', { cwd: root, stdio: 'inherit' })
+execSync('node ./scripts/ensure-redis-windows.cjs', { cwd: root, stdio: 'inherit', windowsHide: true })
 
 if (process.platform === 'win32') {
   freeListeningPort(frontendDevPort, { label: 'pm2-restart' })
@@ -23,44 +23,71 @@ if (process.platform === 'win32') {
 const pm2 = 'node ./scripts/pm2.cjs'
 const waitScript = path.join(__dirname, 'wait-for-backend.cjs')
 
-function run(cmd) {
-  execSync(cmd, { cwd: root, stdio: 'inherit' })
+function run(cmd, options = {}) {
+  execSync(cmd, {
+    cwd: root,
+    stdio: 'inherit',
+    windowsHide: true,
+    ...options,
+  })
 }
 
 /** ponytail: PM2 daemon can respawn with an empty process list; restart then no-ops and localhost dies. */
 function pm2HasHrApps() {
   try {
-    const out = execSync(`${pm2} jlist`, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = execSync(`${pm2} jlist`, {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    })
     const list = JSON.parse(out || '[]')
-    return Array.isArray(list) && list.length > 0
+    if (Array.isArray(list) && list.length > 0) {
+      return true
+    }
+  } catch {
+    // fall through
+  }
+
+  try {
+    execSync(`${pm2} describe laravel-octane`, {
+      cwd: root,
+      stdio: 'ignore',
+      windowsHide: true,
+    })
+    return true
   } catch {
     return false
   }
 }
 
-function orderedRestart() {
-  if (pm2HasHrApps()) {
-    run(`${pm2} restart ecosystem.config.cjs --update-env`)
-  } else {
-    console.log('[pm2-restart] PM2 has no saved apps; starting ecosystem instead of restart.')
-    run(`${pm2} start ecosystem.config.cjs --update-env`)
-  }
-  run(`node "${waitScript}"`)
+function restartEcosystem() {
+  run('node ./scripts/pm2-ecosystem-restart.cjs')
 }
 
-try {
-  orderedRestart()
-} catch {
-  // Recover when frontend-dev is stuck errored after a config change.
+function recoverFrontendDev() {
   try {
-    execSync(`${pm2} delete frontend-dev`, { cwd: root, stdio: 'ignore' })
+    execSync(`${pm2} delete frontend-dev`, { cwd: root, stdio: 'ignore', windowsHide: true })
   } catch {
     // already removed
   }
-  execSync(`${pm2} start ecosystem.config.cjs --update-env`, { cwd: root, stdio: 'inherit' })
+  run(`${pm2} start ecosystem.config.cjs --only frontend-dev --update-env`)
+}
+
+try {
+  restartEcosystem()
+} catch (error) {
+  console.warn('[pm2-restart] Ecosystem restart failed; recovering frontend-dev only.')
   try {
-    run(`node "${waitScript}"`)
-  } catch {
-    // Octane may still be booting; frontend launcher waits as well.
+    recoverFrontendDev()
+  } catch (recoverError) {
+    console.error('[pm2-restart] Recovery failed:', recoverError.message || recoverError)
+    process.exit(1)
   }
+}
+
+try {
+  execSync(`node "${waitScript}"`, { cwd: root, stdio: 'inherit', windowsHide: true })
+} catch {
+  console.warn('[pm2-restart] Backend not ready yet; Octane may still be booting.')
 }

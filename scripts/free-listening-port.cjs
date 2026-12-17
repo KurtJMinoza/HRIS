@@ -69,7 +69,7 @@ function freeListeningPort(port, options = {}) {
 
   if (freed.length > 0) {
     try {
-      execSync('timeout /t 1 /nobreak >nul', { shell: true, stdio: 'ignore', windowsHide: true });
+      execSync('ping 127.0.0.1 -n 2', { stdio: 'ignore', windowsHide: true });
     } catch (_) {
       // Non-zero exit is fine.
     }

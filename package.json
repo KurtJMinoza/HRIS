@@ -2,9 +2,10 @@
   "scripts": {
     "pm2": "node ./scripts/pm2.cjs",
     "pm2:start": "node ./scripts/ensure-redis-windows.cjs && node ./scripts/pm2.cjs start ecosystem.config.cjs --update-env",
-    "pm2:stop": "node ./scripts/pm2.cjs stop ecosystem.config.cjs",
+    "pm2:stop": "node ./scripts/pm2-stop-all.cjs",
+    "pm2:stop:all": "node ./scripts/pm2-stop-all.cjs",
     "pm2:restart": "node ./scripts/pm2-restart.cjs",
-    "pm2:restart:all": "node ./scripts/pm2.cjs restart all",
+    "pm2:restart:all": "node ./scripts/pm2-ecosystem-restart.cjs",
     "pm2:delete": "node ./scripts/pm2.cjs delete ecosystem.config.cjs",
     "pm2:status": "node ./scripts/pm2.cjs status",
     "backup:run": "node ./scripts/backup-hris.cjs"

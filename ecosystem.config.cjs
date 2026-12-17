@@ -26,10 +26,10 @@ const faceServicePorts = (process.env.FACE_SERVICE_PORTS || '2000,2001,2002,2003
 // ponytail: vizion runs git on every restart and flashes cmd.exe on Windows; windowsHide keeps fork spawns headless
 const pm2Defaults = {
   autorestart: true,
-  max_restarts: 15,
-  // Redis outage must not spin queue workers into a restart loop on Windows.
-  restart_delay: 5000,
-  min_uptime: '5s',
+  max_restarts: 8,
+  // Redis outage must not spin queue workers into a visible cmd restart storm on Windows.
+  restart_delay: 15000,
+  min_uptime: '10s',
   windowsHide: true,
   vizion: false,
 };
