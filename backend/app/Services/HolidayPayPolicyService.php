@@ -313,11 +313,8 @@ class HolidayPayPolicyService
         bool $worked,
         ?Policy $policy = null,
         ?bool $calendarScopeMatch = null,
-        ?array $resolvedPolicyOverride = null,
     ): array {
-        $resolved = is_array($resolvedPolicyOverride)
-            ? $resolvedPolicyOverride
-            : $this->resolveEffectivePolicy($policy, $holiday, $employee->getEffectiveCompanyId());
+        $resolved = $this->resolveEffectivePolicy($policy, $holiday, $employee->getEffectiveCompanyId());
         $normalizedType = $this->normalizeHolidayType($holiday['type'] ?? null);
         $holidayScopeMatch = $calendarScopeMatch ?? ($this->holidayService->resolveHolidayForPayroll($employee, $dateKey) !== null);
         $kind = in_array($normalizedType, ['regular', 'double'], true) ? 'regular' : 'special';
@@ -814,24 +811,13 @@ class HolidayPayPolicyService
                     ];
                 }
 
-                $specialUnworkedEligibility = $this->determineEligibility(
-                    $employee,
-                    $priorHoliday,
-                    $priorKey,
-                    false,
-                    null,
-                    true,
-                    $policy
-                );
-                if (($specialUnworkedEligibility['rule'] ?? '') === 'special_employment_type_excluded') {
-                    $visited[$priorKey] = true;
-                    $cursor->subDay();
+                // Unworked SNWH is not the workday that qualifies the regular holiday.
+                // Regular, consultant-regular, probationary, and consultant-probationary
+                // all use the prior workday (Christmas Eve skipped → December 23).
+                $visited[$priorKey] = true;
+                $cursor->subDay();
 
-                    continue;
-                }
-
-                // Do not skip an unworked SNWH and inherit from an earlier regular holiday (e.g. Rizal Day → SNWH → New Year).
-                return $this->workdayAttendanceResult($employee, $priorKey, $attendance, $includeDate, 'preceding');
+                continue;
             }
 
             if ($this->shouldSkipDate($schedule, $cursor, $priorType, $attendance)) {
