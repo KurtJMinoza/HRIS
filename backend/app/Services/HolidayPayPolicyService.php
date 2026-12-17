@@ -306,9 +306,18 @@ class HolidayPayPolicyService
      *   rule: string
      * }
      */
-    public function determineEligibility(User $employee, array $holiday, string $dateKey, bool $worked, ?Policy $policy = null, ?bool $calendarScopeMatch = null): array
-    {
-        $resolved = $this->resolveEffectivePolicy($policy, $holiday, $employee->getEffectiveCompanyId());
+    public function determineEligibility(
+        User $employee,
+        array $holiday,
+        string $dateKey,
+        bool $worked,
+        ?Policy $policy = null,
+        ?bool $calendarScopeMatch = null,
+        ?array $resolvedPolicyOverride = null,
+    ): array {
+        $resolved = is_array($resolvedPolicyOverride)
+            ? $resolvedPolicyOverride
+            : $this->resolveEffectivePolicy($policy, $holiday, $employee->getEffectiveCompanyId());
         $normalizedType = $this->normalizeHolidayType($holiday['type'] ?? null);
         $holidayScopeMatch = $calendarScopeMatch ?? ($this->holidayService->resolveHolidayForPayroll($employee, $dateKey) !== null);
         $kind = in_array($normalizedType, ['regular', 'double'], true) ? 'regular' : 'special';
@@ -803,6 +812,22 @@ class HolidayPayPolicyService
                         'reason' => 'Work on the immediately preceding special non-working holiday qualifies the regular holiday.',
                         'rule' => 'successive_special_holiday_worked_first',
                     ];
+                }
+
+                $specialUnworkedEligibility = $this->determineEligibility(
+                    $employee,
+                    $priorHoliday,
+                    $priorKey,
+                    false,
+                    null,
+                    true,
+                    $policy
+                );
+                if (($specialUnworkedEligibility['rule'] ?? '') === 'special_employment_type_excluded') {
+                    $visited[$priorKey] = true;
+                    $cursor->subDay();
+
+                    continue;
                 }
 
                 // Do not skip an unworked SNWH and inherit from an earlier regular holiday (e.g. Rizal Day → SNWH → New Year).

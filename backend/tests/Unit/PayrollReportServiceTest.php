@@ -60,6 +60,58 @@ class PayrollReportServiceTest extends TestCase
         $this->assertEqualsWithDelta(7101.53, (float) $row['regular_basic_pay'], 0.02);
     }
 
+    public function test_consultant_no_work_no_pay_report_basic_pay_uses_attendance_regular_pay(): void
+    {
+        $dailyRate = 1153.85;
+        $regularAfterLate = round((12 * $dailyRate) - 288.46, 2);
+        $minuteBasedRegular = round((11 * $dailyRate) - 288.46, 2);
+
+        $snapshot = [
+            'daily_rate' => $dailyRate,
+            'summary' => [
+                'employment_status' => 'consultant_probationary',
+                'employment_type' => 'full_time',
+                'consultant_no_work_no_pay' => true,
+                'basic_pay_this_period' => $minuteBasedRegular,
+                'daily_rate' => $dailyRate,
+                'display_gross_pay' => $regularAfterLate,
+                'display_net_pay' => $regularAfterLate,
+                'attendance_pay_breakdown' => [
+                    'available' => true,
+                    'regular_pay_after_reductions' => $regularAfterLate,
+                    'total_deduction' => 288.46,
+                ],
+                'daily_computation_earning_lines' => [[
+                    'key' => 'daily:regular_pay',
+                    'label' => 'Regular pay',
+                    'amount' => $minuteBasedRegular,
+                    'display_amount' => round(12 * $dailyRate, 2),
+                    'units' => '12 days',
+                ]],
+            ],
+        ];
+
+        $payslip = new Payslip;
+        $payslip->forceFill([
+            'status' => Payslip::STATUS_DRAFT,
+            'payroll_module' => PayrollBatchRun::MODULE_CONSULTANT,
+            'gross_pay' => $regularAfterLate,
+            'total_deductions' => 0,
+            'net_pay' => $regularAfterLate,
+            'snapshot' => $snapshot,
+        ]);
+
+        $service = app(PayrollReportService::class);
+        $method = (new ReflectionClass($service))->getMethod('rowForPayslip');
+        $method->setAccessible(true);
+        $row = $method->invoke($service, $payslip);
+
+        $this->assertSame('12 days', $row['total_attendance']);
+        $this->assertEqualsWithDelta($regularAfterLate, (float) $row['regular_basic_pay'], 0.02);
+        $this->assertEqualsWithDelta($regularAfterLate, (float) $row['gross_earnings'], 0.02);
+        $this->assertNotEqualsWithDelta($minuteBasedRegular, (float) $row['regular_basic_pay'], 0.02);
+    }
+
     public function test_report_basic_pay_includes_refund_basic_pay_lines(): void
     {
         $snapshot = [

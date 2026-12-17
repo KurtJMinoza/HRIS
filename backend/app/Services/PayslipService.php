@@ -4523,8 +4523,25 @@ class PayslipService
     }
 
     /**
-     * Probationary / consultant-probationary: unworked statutory holidays are absences, not paid
-     * holiday days in the Regular pay headline (even when an older snapshot still has premium).
+     * @param  array<string, mixed>  $day
+     */
+    private function probationaryUnpaidSpecialHolidayAbsenceDay(array $day): bool
+    {
+        if (! $this->isUnworkedCoveredHolidayDay($day)) {
+            return false;
+        }
+        if (max(0.0, (float) ($day['holiday_premium_pay'] ?? 0)) > 0.0001) {
+            return false;
+        }
+        $holiday = is_array($day['holiday'] ?? null) ? $day['holiday'] : [];
+        $type = strtolower(trim((string) ($holiday['type'] ?? '')));
+
+        return in_array($type, ['special', 'special_non_working', 'special_non_working_holiday'], true);
+    }
+
+    /**
+     * Probationary / consultant-probationary: unworked special non-working holidays are absences.
+     * Qualified unworked regular holidays still pay and count toward Regular pay days.
      *
      * @param  array<string, mixed>  $summary
      */
@@ -4585,12 +4602,11 @@ class PayslipService
             return false;
         }
 
-        $holidayPremium = max(0.0, (float) ($day['holiday_premium_pay'] ?? 0));
-        if ($holidayPremium > 0.0001) {
-            return $summary !== null && $this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary);
+        if ($summary !== null && $this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary)) {
+            return $this->probationaryUnpaidSpecialHolidayAbsenceDay($day);
         }
 
-        return true;
+        return max(0.0, (float) ($day['holiday_premium_pay'] ?? 0)) <= 0.0001;
     }
 
     /**
@@ -6125,6 +6141,20 @@ class PayslipService
     }
 
     /**
+     * @param  array<string, mixed>  $line
+     */
+    private function isUnworkedSpecialHolidayPayLine(array $line): bool
+    {
+        if (! $this->isUnworkedHolidayPayLine($line)) {
+            return false;
+        }
+
+        $componentCode = strtoupper(trim((string) ($line['component_code'] ?? '')));
+
+        return str_contains($componentCode, 'SPECIAL');
+    }
+
+    /**
      * Payslip display order: Regular pay, unworked holiday lines, other attendance earnings,
      * then worked holiday lines at the bottom of daily computation earnings.
      *
@@ -6215,9 +6245,7 @@ class PayslipService
         float $computedRegularAmount,
         ?float $existingAfterReductions = null,
     ): float {
-        if ($this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary)) {
-            return 0.0;
-        }
+        $probationaryHolidayAbsenceMode = $this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary);
 
         $fromLines = 0.0;
         $seenDates = [];
@@ -6225,6 +6253,9 @@ class PayslipService
             ? $summary['daily_computation_earning_lines']
             : [] as $line) {
             if (! is_array($line) || ! $this->isUnworkedHolidayPayLine($line)) {
+                continue;
+            }
+            if ($probationaryHolidayAbsenceMode && $this->isUnworkedSpecialHolidayPayLine($line)) {
                 continue;
             }
             $dateKey = $this->unworkedHolidayDateKeyFromLine($line);
@@ -6410,7 +6441,7 @@ class PayslipService
     {
         if ($summary !== null
             && $this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary)
-            && $this->isUnworkedCoveredHolidayDay($day)) {
+            && $this->probationaryUnpaidSpecialHolidayAbsenceDay($day)) {
             return false;
         }
 
@@ -9387,12 +9418,15 @@ class PayslipService
      */
     private function resolveUnworkedHolidayPresentDayUnitsFromSummary(array $summary): float
     {
-        if ($this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary)) {
-            return 0.0;
-        }
+        $probationaryHolidayAbsenceMode = $this->summaryUsesProbationaryUnworkedHolidayAbsenceRules($summary);
 
         if (is_numeric($summary['unworked_holiday_present_day_units'] ?? null)) {
-            return round(max(0.0, (float) $summary['unworked_holiday_present_day_units']), 4);
+            $stored = round(max(0.0, (float) $summary['unworked_holiday_present_day_units']), 4);
+            // Probationary snapshots often store 0 even when policy-qualified regular holidays paid;
+            // only trust a positive stored value, otherwise re-derive from lines/days.
+            if (! $probationaryHolidayAbsenceMode || $stored > 0.0001) {
+                return $stored;
+            }
         }
 
         $units = 0.0;
@@ -9400,6 +9434,9 @@ class PayslipService
             ? $summary['daily_computation_earning_lines']
             : [] as $line) {
             if (! is_array($line) || ! $this->isUnworkedHolidayPayLine($line)) {
+                continue;
+            }
+            if ($probationaryHolidayAbsenceMode && $this->isUnworkedSpecialHolidayPayLine($line)) {
                 continue;
             }
             $units += $this->holidayLinePresentDayUnits($line);

@@ -1188,9 +1188,10 @@ class PayrollReportService
         $summary = is_array($viewSnapshot['summary'] ?? null)
             ? $viewSnapshot['summary']
             : (is_array($snapshot['summary'] ?? null) ? $snapshot['summary'] : []);
-        $isConsultant = $this->isConsultantRow($employee, $summary)
-            || strtolower(trim((string) ($payslip->payroll_module ?? ''))) === PayrollBatchRun::MODULE_CONSULTANT;
-        $earningLines = $isConsultant
+        $isConsultantModule = strtolower(trim((string) ($payslip->payroll_module ?? ''))) === PayrollBatchRun::MODULE_CONSULTANT;
+        $isConsultant = $this->isConsultantRow($employee, $summary) || $isConsultantModule;
+        $attendanceDrivenPayroll = $this->usesAttendanceDrivenPayrollReport($employee, $summary, is_array($snapshot) ? $snapshot : []);
+        $earningLines = ($isConsultant && ! $attendanceDrivenPayroll)
             ? $this->lineList($summary['payslip_earning_lines'] ?? [])
             : array_values(array_merge(
                 $this->lineList($summary['daily_computation_earning_lines'] ?? []),
@@ -1303,7 +1304,7 @@ class PayrollReportService
 
                 continue;
             }
-            if ($isConsultant && $this->isConsultantBasicPayReportLine($line)) {
+            if ($isConsultant && ! $attendanceDrivenPayroll && $this->isConsultantBasicPayReportLine($line)) {
                 continue;
             }
             if ($this->payslipService->isUnworkedHolidayPayLine($line)
@@ -1336,7 +1337,7 @@ class PayrollReportService
         $basicPayLeaveRefund = round((float) ($refundBucketTotals['basic_pay_leave_refund'] ?? 0), 2);
 
         $rollupReportBasicPay = $this->usesPayrollReportV2BasicPayRollup($payslip, $snapshot);
-        if ($isConsultant) {
+        if ($isConsultant && ! $attendanceDrivenPayroll) {
             $baseBasicPay = $this->payslipService->consultantBasicPayAmountForDisplay($summary, $snapshot);
             $earnings['regular_basic_pay'] = $rollupReportBasicPay
                 ? round($baseBasicPay + $attendanceRefund + $salaryRefund + $leaveWithPay + $basicPayLeaveRefund, 2)
@@ -2186,6 +2187,29 @@ class PayrollReportService
             || str_contains($code, 'BASIC_SALARY')
             || $label === 'basic pay'
             || $label === 'basic salary';
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     */
+    /**
+     * Consultant payroll batch runs include attendance-driven consultants (no work, no pay).
+     * Those rows follow the regular payslip/report basic-pay path, not flat Basic Salary.
+     *
+     * @param  array<string, mixed>  $summary
+     * @param  array<string, mixed>  $snapshot
+     */
+    private function usesAttendanceDrivenPayrollReport(?User $employee, array $summary, array $snapshot): bool
+    {
+        if ($this->payslipService->isConsultantNoWorkNoPaySnapshot($snapshot, $summary)) {
+            return true;
+        }
+
+        if (! $this->isConsultantRow($employee, $summary)) {
+            return true;
+        }
+
+        return ! empty($summary['consultant_no_work_no_pay']);
     }
 
     /**

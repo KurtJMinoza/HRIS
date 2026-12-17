@@ -1252,11 +1252,8 @@ class PayslipFrozenLineMetricsTest extends TestCase
                     'status' => 'holiday',
                     'is_rest_day' => false,
                     'required_minutes' => 480,
-                    'holiday_premium_pay' => $dailyRate,
+                    'holiday_premium_pay' => 0,
                     'holiday' => ['name' => 'Bonifacio Day', 'type' => 'regular'],
-                    'breakdown' => [
-                        ['component' => 'holiday_premium', 'minutes' => 480, 'amount' => $dailyRate],
-                    ],
                 ],
                 [
                     'date' => '2026-12-08',
@@ -1282,7 +1279,7 @@ class PayslipFrozenLineMetricsTest extends TestCase
             ];
         }
 
-        $normalized = app(\App\Services\PayslipService::class)->normalizeSnapshotForPayslipView($snapshot);
+        $normalized = $this->payslipServiceWithoutConstructor()->normalizeSnapshotForPayslipView($snapshot);
         $line = $normalized['summary']['daily_computation_earning_lines'][0];
         $this->assertSame('11 days', $line['units'] ?? null);
 
@@ -1293,8 +1290,63 @@ class PayslipFrozenLineMetricsTest extends TestCase
                 break;
             }
         }
-        $this->assertSame('2 days', $absenceRow['details'] ?? null);
+        $this->assertSame('1 day', $absenceRow['details'] ?? null);
         $this->assertSame(0.0, (float) ($normalized['summary']['unworked_holiday_present_day_units'] ?? 0));
+    }
+
+    public function test_probationary_qualified_unworked_regular_holiday_increases_regular_pay_day_units(): void
+    {
+        $dailyRate = 1153.85;
+        $snapshot = [
+            'daily_rate' => $dailyRate,
+            'summary' => [
+                'daily_rate' => $dailyRate,
+                'employment_status' => 'consultant_probationary',
+                'daily_computation_earning_lines' => [
+                    [
+                        'key' => 'daily:regular_pay',
+                        'label' => 'Regular pay',
+                        'amount' => round(12 * $dailyRate, 2),
+                    ],
+                    [
+                        'key' => 'daily:holiday_unworked',
+                        'label' => 'Unworked regular holiday',
+                        'component_code' => 'HOLIDAY_UNWORKED_REGULAR',
+                        'amount' => $dailyRate,
+                        'units' => 1,
+                        'metadata' => ['holiday_date' => '2026-12-25'],
+                    ],
+                ],
+            ],
+            'daily_computation_days' => [
+                [
+                    'date' => '2026-12-25',
+                    'status' => 'holiday',
+                    'is_rest_day' => false,
+                    'required_minutes' => 480,
+                    'holiday_premium_pay' => $dailyRate,
+                    'holiday' => ['name' => 'Christmas Day', 'type' => 'regular'],
+                ],
+            ],
+        ];
+
+        for ($i = 0; $i < 11; $i++) {
+            $snapshot['daily_computation_days'][] = [
+                'date' => '2026-12-'.str_pad((string) (11 + $i), 2, '0', STR_PAD_LEFT),
+                'status' => 'worked',
+                'is_rest_day' => false,
+                'required_minutes' => 480,
+                'holiday_premium_pay' => 0,
+                'breakdown' => [
+                    ['component' => 'regular_pay', 'minutes' => 480, 'amount' => $dailyRate],
+                ],
+            ];
+        }
+
+        $normalized = $this->payslipServiceWithoutConstructor()->normalizeSnapshotForPayslipView($snapshot);
+        $line = $normalized['summary']['daily_computation_earning_lines'][0];
+        $this->assertSame('12 days', $line['units'] ?? null);
+        $this->assertSame(1.0, (float) ($normalized['summary']['unworked_holiday_present_day_units'] ?? 0));
     }
 
     public function test_payslip_scheduled_days_include_unworked_special_holiday(): void

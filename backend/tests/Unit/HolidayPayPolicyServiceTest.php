@@ -494,6 +494,37 @@ class HolidayPayPolicyServiceTest extends TestCase
         $this->assertSame('unpaid_absence_previous_workday', $result['rule']);
     }
 
+    public function test_probationary_qualifies_regular_holiday_when_present_before_unpaid_special(): void
+    {
+        $service = $this->service(
+            workedDates: ['2026-12-23'],
+            holidays: [
+                '2026-12-24' => ['id' => 30, 'date' => '2026-12-24', 'type' => 'special', 'name' => 'Christmas Eve'],
+                '2026-12-25' => ['id' => 20, 'date' => '2026-12-25', 'type' => 'regular', 'name' => 'Christmas Day'],
+            ]
+        );
+        $policy = $this->policyWithHolidayRules([
+            'pay_unworked_special' => true,
+            'special_unworked' => [
+                'unworked_pay_policy' => 'all_employment_types',
+                'employment_type_mode' => 'selected_employment_types',
+                'eligible_employment_types' => ['regular', 'full_time', 'consultant'],
+            ],
+        ]);
+        $employee = new class(['employment_status' => 'consultant_probationary', 'employment_type' => 'full_time', 'schedule' => $this->employee()->schedule]) extends User {
+            public function getEffectiveCompanyId(): ?int
+            {
+                return 1;
+            }
+        };
+        $holiday = ['id' => 20, 'date' => '2026-12-25', 'type' => 'regular', 'name' => 'Christmas Day'];
+
+        $result = $service->evaluate($employee, $holiday, '2026-12-25', false, $policy);
+
+        $this->assertTrue($result['eligible']);
+        $this->assertSame('present_previous_workday', $result['rule']);
+    }
+
     public function test_regular_holiday_unworked_denied_when_preceding_special_not_worked_despite_earlier_regular_worked(): void
     {
         $service = $this->service(
