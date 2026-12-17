@@ -177,7 +177,7 @@ class PayCycleController extends Controller
             'data' => $this->payCycleService->buildCyclePreview(
                 $cycle,
                 Carbon::parse((string) ($validated['reference_date'] ?? now()->toDateString())),
-                (int) ($validated['lookback_periods'] ?? 2),
+                (int) ($validated['lookback_periods'] ?? 3),
                 (int) ($validated['forward_periods'] ?? 6),
             ),
         ]);

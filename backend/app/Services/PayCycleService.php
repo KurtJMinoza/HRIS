@@ -570,7 +570,7 @@ class PayCycleService
     public function buildCyclePreview(
         PayCycle $cycle,
         Carbon|string|null $referenceDate = null,
-        int $lookbackPeriods = 2,
+        int $lookbackPeriods = 3,
         int $forwardPeriods = 6,
     ): array
     {
@@ -579,7 +579,7 @@ class PayCycleService
         $forwardPeriods = max(1, $forwardPeriods);
 
         // Include recently closed cutoffs so UIs (refunds, payslips) can still select them
-        // after the cutoff day has passed (e.g. Aug 11–25 still listed on Aug 26).
+        // after the cutoff day has passed (three back, e.g. Oct 26–Nov 10 on Dec 17).
         $generateFrom = $period['start']->copy();
         for ($i = 0; $i < $lookbackPeriods; $i++) {
             $previous = $this->getCutOffPeriod($cycle, $generateFrom->copy()->subDay());

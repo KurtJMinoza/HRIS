@@ -459,6 +459,7 @@ export default function AdminGeneratePayslipsPage() {
   const [deductionAlphalistExportError, setDeductionAlphalistExportError] = useState(null)
   /** @type {import('react').MutableRefObject<AbortController|null>} */
   const bulkDownloadAbortRef = useRef(null)
+  const periodPinnedRef = useRef(false)
   const [bulkDownloadProgress, setBulkDownloadProgress] = useState(null)
   const [deletingBatchId, setDeletingBatchId] = useState(null)
   const [deleteBatchDialogRow, setDeleteBatchDialogRow] = useState(null)
@@ -944,8 +945,11 @@ export default function AdminGeneratePayslipsPage() {
     [cycles, payCycleId],
   )
 
+  const periodCycle = selectedCycle || cycles.find((c) => c.is_default) || cycles[0] || null
+
   const applyPayCyclePeriod = useCallback((period) => {
     if (!period) return
+    periodPinnedRef.current = true
     const start = period.cut_off_start_date || ''
     const end = period.cut_off_end_date || ''
     setSelectedPeriodKey(payCyclePeriodKey(period))
@@ -955,22 +959,22 @@ export default function AdminGeneratePayslipsPage() {
   }, [])
 
   useEffect(() => {
-    if (!selectedCycle) {
+    if (!periodCycle) {
       setCyclePeriods([])
       setSelectedPeriodKey('')
       return undefined
     }
     let cancelled = false
     const cycleSnapshot = {
-      code: selectedCycle.code,
-      name: selectedCycle.name,
-      cut_off_type: selectedCycle.cut_off_type,
-      cut_off_value: selectedCycle.cut_off_value,
-      pay_day_type: selectedCycle.pay_day_type,
-      pay_day_value: selectedCycle.pay_day_value,
-      pay_day_offset: selectedCycle.pay_day_offset,
-      pro_ration_type: selectedCycle.pro_ration_type,
-      metadata: selectedCycle.metadata,
+      code: periodCycle.code,
+      name: periodCycle.name,
+      cut_off_type: periodCycle.cut_off_type,
+      cut_off_value: periodCycle.cut_off_value,
+      pay_day_type: periodCycle.pay_day_type,
+      pay_day_value: periodCycle.pay_day_value,
+      pay_day_offset: periodCycle.pay_day_offset,
+      pro_ration_type: periodCycle.pro_ration_type,
+      metadata: periodCycle.metadata,
     }
     ;(async () => {
       setCyclePeriodsLoading(true)
@@ -989,7 +993,13 @@ export default function AdminGeneratePayslipsPage() {
       }
     })()
     return () => { cancelled = true }
-  }, [payCycleId, selectedCycle?.code, selectedCycle?.cut_off_type, selectedCycle?.pay_day_type, selectedCycle?.pay_day_offset, toast]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [periodCycle?.id, periodCycle?.code, periodCycle?.cut_off_type, periodCycle?.pay_day_type, periodCycle?.pay_day_offset, toast]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (periodPinnedRef.current || !fromDate || !toDate || cyclePeriods.length === 0) return
+    const match = cyclePeriods.find((period) => period.cut_off_start_date === fromDate && period.cut_off_end_date === toDate)
+    if (match) setSelectedPeriodKey(payCyclePeriodKey(match))
+  }, [cyclePeriods, fromDate, toDate])
 
   useEffect(() => {
     if (!payCycleId) return
@@ -1002,6 +1012,7 @@ export default function AdminGeneratePayslipsPage() {
   useEffect(() => {
     if (!useCompanyDefaultDates) return
     if (payCycleId) return
+    if (periodPinnedRef.current) return
     let cancelled = false
     const run = async () => {
       try {
@@ -1796,7 +1807,7 @@ export default function AdminGeneratePayslipsPage() {
                   </Select>
                 </div>
 
-                {payCycleId ? (
+                {periodCycle ? (
                   <div className="space-y-2">
                     <Label className="flex items-center gap-2 text-sm font-normal text-muted-foreground">
                       <CalendarClock className="h-4 w-4 shrink-0 text-muted-foreground/80" aria-hidden />
@@ -1807,6 +1818,7 @@ export default function AdminGeneratePayslipsPage() {
                       disabled={cyclePeriodsLoading}
                       onValueChange={(v) => {
                         if (v === '__none__') {
+                          periodPinnedRef.current = false
                           setSelectedPeriodKey('')
                           setFromDate('')
                           setToDate('')
@@ -1832,17 +1844,21 @@ export default function AdminGeneratePayslipsPage() {
                         </SelectItem>
                         {cyclePeriods.map((period) => {
                           const key = payCyclePeriodKey(period)
+                          const now = new Date()
+                          const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+                          const previous = period.cut_off_end_date && period.cut_off_end_date < today
+                          const label = period.preview_line
+                            || `${period.cut_off_start_date} → ${period.cut_off_end_date}${period.pay_date ? ` · Pay ${period.pay_date}` : ''}`
                           return (
                             <SelectItem key={key} value={key} className={SELECT_ITEM}>
-                              {period.preview_line
-                                || `${period.cut_off_start_date} → ${period.cut_off_end_date}${period.pay_date ? ` · Pay ${period.pay_date}` : ''}`}
+                              {previous ? `Previous · ${label}` : label}
                             </SelectItem>
                           )
                         })}
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">
-                      Pick the cut-off window and pay date for this run, same as refunds.
+                      Includes the previous cut-off. Pick that window to run payroll for the last closed period.
                     </p>
                     {fromDate && toDate ? (
                       <div className="rounded-xl border border-brand/25 bg-brand/4.5 px-4 py-3 dark:border-brand/25 dark:bg-brand/10">
@@ -1904,6 +1920,8 @@ export default function AdminGeneratePayslipsPage() {
                           onCheckedChange={(v) => {
                             const next = Boolean(v)
                             setUseCompanyDefaultDates(next)
+                            periodPinnedRef.current = false
+                            setSelectedPeriodKey('')
                             if (!next) {
                               setCompanyDefaultMeta({ weekend_adjusted: false, weekend_adjustment_note: null, cycle_label: null })
                             }
