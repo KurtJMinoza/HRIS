@@ -90,7 +90,14 @@ function portUp(port, requestPath) {
   });
 }
 
+// Cold Vite/Octane boots (after a reboot) take well over one 15s tick. Restarting
+// before they finish kills them mid-boot, so every tick flashed new console windows.
+const STARTUP_GRACE_MS = 180000;
+const FAILURES_BEFORE_RESTART = 3;
+
 let restarting = false;
+let lastRestartAt = 0;
+let consecutiveFailures = 0;
 
 async function ensureStack() {
   if (restarting) {
@@ -99,15 +106,26 @@ async function ensureStack() {
   const viteUp = await portUp(frontendDevPort, '/');
   const octaneUp = await portUp(octanePort, '/api/public-settings');
   if (viteUp && octaneUp) {
+    consecutiveFailures = 0;
     return;
   }
+  if (lastRestartAt && Date.now() - lastRestartAt < STARTUP_GRACE_MS) {
+    return;
+  }
+  consecutiveFailures += 1;
+  if (lastRestartAt && consecutiveFailures < FAILURES_BEFORE_RESTART) {
+    return;
+  }
+  consecutiveFailures = 0;
   restarting = true;
+  lastRestartAt = Date.now();
   log(`ports down vite:${frontendDevPort}=${viteUp} octane:${octanePort}=${octaneUp}; replacing daemon`);
   run([path.join('scripts', 'pm2.cjs'), 'kill']);
   spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { windowsHide: true });
   run([path.join('scripts', 'ensure-redis-windows.cjs')]);
   run([path.join('scripts', 'pm2.cjs'), 'start', 'ecosystem.config.cjs', '--update-env']);
   run([path.join('scripts', 'pm2.cjs'), 'save']);
+  lastRestartAt = Date.now();
   restarting = false;
 }
 

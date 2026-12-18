@@ -1441,4 +1441,24 @@ class PayrollReportServiceTest extends TestCase
             $excelHeading->invoke($service, $v2Refund),
         );
     }
+
+    public function test_accounting_cash_credits_keep_aub_and_ewb_separate_from_unbanked_net(): void
+    {
+        $service = $this->app->make(PayrollReportService::class);
+        $method = (new ReflectionClass($service))->getMethod('accountingBankSettlementCents');
+        $method->setAccessible(true);
+
+        $accounts = $method->invoke($service, [
+            'AUB' => 40045776,
+            'EWB' => 3840424,
+            '' => 555772,
+        ]);
+
+        $this->assertSame([
+            'CIB AUB' => 40045776,
+            'CIB EWB' => 3840424,
+            'Salaries payable hold (under clearance)' => 555772,
+        ], $accounts);
+        $this->assertSame(44441972, array_sum($accounts));
+    }
 }

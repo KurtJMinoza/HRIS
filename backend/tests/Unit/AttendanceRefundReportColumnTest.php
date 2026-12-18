@@ -301,4 +301,64 @@ class AttendanceRefundReportColumnTest extends TestCase
 
         $this->assertEqualsWithDelta(999.97, $amount, 0.02);
     }
+
+    public function test_salary_refund_appears_on_payroll_excel_breakdown_column(): void
+    {
+        $baseBasicPay = 9815.0;
+        $salaryRefund = 1510.0;
+        $gross = round($baseBasicPay + $salaryRefund, 2);
+
+        $payslip = new Payslip;
+        $payslip->forceFill([
+            'status' => Payslip::STATUS_FINALIZED,
+            'gross_pay' => $gross,
+            'total_deductions' => 0,
+            'net_pay' => $gross,
+            'snapshot' => [
+                'summary' => [
+                    'payroll_report_v2' => true,
+                    'display_gross_pay' => $gross,
+                    'display_net_pay' => $gross,
+                    'daily_computation_earning_lines' => [[
+                        'key' => 'daily:regular_pay',
+                        'label' => 'Basic Pay',
+                        'amount' => $baseBasicPay,
+                    ]],
+                    'payslip_earning_lines' => [[
+                        'key' => 'refund_salary',
+                        'label' => 'Salary Refund',
+                        'amount' => $salaryRefund,
+                        'component_code' => 'refund_basic_pay',
+                        'source' => 'basic_pay',
+                        'metadata' => ['reason' => 'salary_refund'],
+                    ]],
+                ],
+            ],
+        ]);
+
+        $row = $this->rowForPayslip($payslip);
+
+        $this->assertEqualsWithDelta(0.0, (float) $row['attendance_refund'], 0.02);
+        $this->assertEqualsWithDelta($salaryRefund, (float) $row['salary_refund'], 0.02);
+        $this->assertEqualsWithDelta($baseBasicPay + $salaryRefund, (float) $row['regular_basic_pay'], 0.02);
+        $this->assertEqualsWithDelta($salaryRefund, (float) $row['basic_pay_refund_total'], 0.02);
+
+        $service = app(PayrollReportService::class);
+        $ref = new ReflectionClass($service);
+        $reportColumns = $ref->getMethod('reportColumns');
+        $reportColumns->setAccessible(true);
+        $append = $ref->getMethod('appendBasicPayAttendanceRefundColumns');
+        $append->setAccessible(true);
+        $payload = $append->invoke($service, [
+            'rows' => [$row],
+            'columns' => $reportColumns->invoke($service, [], false, true),
+            'totals' => ['attendance_refund' => 0.0],
+        ]);
+
+        $salaryColumn = collect($payload['columns'])->firstWhere('key', 'salary_refund');
+        $this->assertNotNull($salaryColumn);
+        $this->assertSame('Salary Refund', $salaryColumn['label'] ?? null);
+        $this->assertSame('Included in Basic Pay', $salaryColumn['subtitle'] ?? null);
+        $this->assertNull(collect($payload['columns'])->firstWhere('key', 'attendance_refund'));
+    }
 }

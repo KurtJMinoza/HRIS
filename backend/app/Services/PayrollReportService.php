@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Company;
+use App\Models\EmployeeBankAccount;
 use App\Support\PayslipGovernmentDeductionBuckets;
 use App\Models\PayrollBatchRun;
 use App\Models\Payslip;
@@ -145,12 +146,14 @@ class PayrollReportService
 
         $grossPayCents = 0;
         $allowancesCents = 0;
+        $nonBasicRefundCents = 0;
         $employerSssCents = 0;
         $employerPagibigCents = 0;
         $employerPhilhealthCents = 0;
         foreach ($rows as $row) {
             $grossPayCents += $cents($row['gross_earnings'] ?? 0);
             $allowancesCents += $cents($row['allowance'] ?? 0);
+            $nonBasicRefundCents += $cents($row['non_basic_pay_refund_total'] ?? 0);
             foreach ($row['other_deduction_details'] ?? [] as $key => $amount) {
                 $sourceLabel = trim((string) ($row['other_deduction_detail_labels'][$key] ?? '')) ?: 'Other deductions';
                 [$accountLabel, $remark] = $this->accountingDeductionAccount($company, $sourceLabel, $companyCounterparties);
@@ -161,7 +164,11 @@ class PayrollReportService
             }
         }
         // Keep debit earnings tied to the same gross-pay source as the finalized payroll report.
+        // Non-basic refunds are already inside that gross. Show them on their own debit
+        // and take the same cents out of salaries so the refund is not posted twice.
         $earningsCents = max(0, $grossPayCents - $allowancesCents);
+        $nonBasicRefundCents = min($nonBasicRefundCents, $earningsCents);
+        $earningsCents -= $nonBasicRefundCents;
 
         foreach ($payslips as $payslip) {
             $snapshot = is_array($payslip->snapshot)
@@ -184,6 +191,7 @@ class PayrollReportService
         }
 
         $add($debits, 'Salaries and wages', $earningsCents);
+        $add($debits, 'Adjustment (refund)', $nonBasicRefundCents);
         $add($debits, 'Allowances', $allowancesCents);
         $add($debits, "SSS employer's share", $employerSssCents);
         $add($debits, 'Pag-IBIG employer share payable', $employerPagibigCents);
@@ -237,13 +245,46 @@ class PayrollReportService
 
         $netPayCents = $cents($totals['net_pay'] ?? 0);
         $isAciParent = $this->isAciParentCompany($company);
-        $settlementAccount = $isAciParent ? 'Payroll net pay payable' : 'DUE TO ACI';
-        $settlementRemark = $isAciParent ? '' : 'ACCT OF ACI';
         $creditRemarks = $otherDeductionRemarks;
-        if ($settlementRemark !== '') {
-            $creditRemarks[$settlementAccount] = $settlementRemark;
+        if ($isAciParent) {
+            $add($credits, 'Payroll net pay payable', $netPayCents);
+        } else {
+            // Cash uses the payroll-report net. Leave adjustments are already in that net
+            // through Regular Pay, so they are not added again here.
+            $bankByUser = EmployeeBankAccount::query()
+                ->whereIn('user_id', $payslips->pluck('user_id')->filter()->unique()->values())
+                ->get(['user_id', 'bank_code'])
+                ->keyBy('user_id');
+            $bankByEmployeeCode = [];
+            foreach ($payslips as $payslip) {
+                $employeeCode = trim((string) ($payslip->employee->employee_code ?? ''));
+                if ($employeeCode === '') {
+                    continue;
+                }
+                $bankByEmployeeCode[$employeeCode] = strtoupper(trim((string) ($bankByUser->get((int) $payslip->user_id)->bank_code ?? '')));
+            }
+            $netCentsByBank = [];
+            foreach ($rows as $row) {
+                $employeeCode = trim((string) ($row['employee_id'] ?? ''));
+                $bankCode = $bankByEmployeeCode[$employeeCode] ?? '';
+                $netCentsByBank[$bankCode] = ($netCentsByBank[$bankCode] ?? 0) + $cents($row['net_pay'] ?? 0);
+            }
+            $settlement = $this->accountingBankSettlementCents($netCentsByBank);
+            $allocated = array_sum($settlement);
+            $residual = $netPayCents - $allocated;
+            if ($residual !== 0 && $settlement !== []) {
+                $largest = array_key_first($settlement);
+                foreach ($settlement as $label => $amount) {
+                    if ($amount > $settlement[$largest]) {
+                        $largest = $label;
+                    }
+                }
+                $settlement[$largest] += $residual;
+            }
+            foreach ($settlement as $label => $amount) {
+                $add($credits, $label, $amount);
+            }
         }
-        $add($credits, $settlementAccount, $netPayCents);
 
         $accountRows = [];
         foreach ($debits as $label => $amount) {
@@ -332,6 +373,36 @@ class PayrollReportService
             'employee_count' => count($rows),
             'write' => $write,
         ];
+    }
+
+    /**
+     * Finalized net credited to the bank that will pay it. Employees with no AUB or EWB
+     * account stay on hold so their net is not added to another bank.
+     *
+     * @param  array<string, int>  $netCentsByBankCode
+     * @return array<string, int>
+     */
+    private function accountingBankSettlementCents(array $netCentsByBankCode): array
+    {
+        $accounts = [];
+        foreach ($netCentsByBankCode as $bankCode => $netCents) {
+            if ($netCents <= 0) {
+                continue;
+            }
+            $label = $this->accountingCashCreditLabel((string) $bankCode);
+            $accounts[$label] = ($accounts[$label] ?? 0) + $netCents;
+        }
+
+        return $accounts;
+    }
+
+    private function accountingCashCreditLabel(string $bankCode): string
+    {
+        return match (strtoupper(trim($bankCode))) {
+            'AUB' => 'CIB AUB',
+            'EWB' => 'CIB EWB',
+            default => 'Salaries payable hold (under clearance)',
+        };
     }
 
     private function isAciParentCompany(Company $company): bool
@@ -846,6 +917,10 @@ class PayrollReportService
     public function pdfForRunCompany(PayrollBatchRun $run, Company $company, User $actor, bool $deductionOnly = false): array
     {
         $payload = $this->buildReportPayload($run, $company, $actor, $deductionOnly);
+        if (! $deductionOnly) {
+            $payload = $this->appendIncorrectLeavePayRefundColumn($payload);
+            $payload = $this->appendBasicPayAttendanceRefundColumns($payload);
+        }
         $pdf = Pdf::loadView('reports.payroll_report_pdf', $payload)
             ->setPaper($payload['layout']['paper_size'], $payload['layout']['orientation']);
 
@@ -862,6 +937,10 @@ class PayrollReportService
     public function pdfForRun(PayrollBatchRun $run, User $actor, bool $deductionOnly = false): array
     {
         $payload = $this->buildReportPayloadForRun($run, $actor, $deductionOnly);
+        if (! $deductionOnly) {
+            $payload = $this->appendIncorrectLeavePayRefundColumn($payload);
+            $payload = $this->appendBasicPayAttendanceRefundColumns($payload);
+        }
         $pdf = Pdf::loadView('reports.payroll_report_pdf', $payload)
             ->setPaper($payload['layout']['paper_size'], $payload['layout']['orientation']);
 
@@ -1289,7 +1368,7 @@ class PayrollReportService
                 }
                 $bucket = $this->refundEarningBucket($line);
                 $refundBucketTotals[$bucket] = round($refundBucketTotals[$bucket] + $amount, 2);
-                if ($bucket === 'regular_basic_pay') {
+                if (in_array($bucket, ['regular_basic_pay', 'salary_refund'], true)) {
                     $detailKey = RefundRequest::basicPayAttendanceRefundReportRowKey($this->refundReasonFromLine($line));
                     if ($detailKey !== null) {
                         $basicPayAttendanceRefundAmounts[$detailKey] = round(

@@ -145,6 +145,7 @@ class RefundRequest extends Model
             self::REASON_INCORRECT_UNDERTIME_DEDUCTION => ['key' => 'refund_incorrect_undertime_deduction', 'label' => 'Refund - Incorrect Undertime Deduction'],
             self::REASON_MISSING_TIME_IN => ['key' => 'refund_missing_time_in', 'label' => 'Refund - Missing Time In'],
             self::REASON_MISSING_TIME_OUT => ['key' => 'refund_missing_time_out', 'label' => 'Refund - Missing Time Out'],
+            self::REASON_SALARY_REFUND => ['key' => 'salary_refund', 'label' => 'Salary Refund'],
         ];
     }
 

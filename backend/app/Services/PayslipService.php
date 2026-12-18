@@ -1859,6 +1859,9 @@ class PayslipService
         $summary['net_pay_after_withholding_estimate'] = $displayTotals['net_pay'];
         $summary['display_gross_pay'] = $displayTotals['gross_pay'];
         $summary['display_net_pay'] = $displayTotals['net_pay'];
+        // Leave adjustments are already inside the display net. Leaving the earlier
+        // summary net in place pays that leave a second time.
+        $summary['net_pay'] = $displayTotals['net_pay'];
         $summary['payroll_report_v2'] = true;
         $snapshot['summary'] = $summary;
         $snapshot['finalization_frozen_at'] = now()->toIso8601String();
