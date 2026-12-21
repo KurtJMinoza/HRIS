@@ -410,6 +410,26 @@ class ConsultantPayrollController extends Controller
         return $this->downloadReportExcelFile($request, $batchRunId, true);
     }
 
+    public function downloadAccountingEntryExcel(Request $request, int $batchRunId): mixed
+    {
+        $run = $this->consultantRun($batchRunId);
+        abort_if((string) $run->status !== PayrollBatchRun::STATUS_FINALIZED, 422, 'Accounting entry is only available for finalized Consultant batches.');
+
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403);
+
+        try {
+            $result = $this->payrollReportService->accountingEntryExcelForConsultantRun($run, $actor);
+        } catch (\RuntimeException $e) {
+            abort(422, $e->getMessage());
+        }
+
+        return response()->streamDownload($result['write'], 'consultant_'.$result['filename'], [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+        ]);
+    }
+
     private function downloadReportExcelFile(Request $request, int $batchRunId, bool $deductionOnly = false): mixed
     {
         $run = $this->consultantRun($batchRunId);

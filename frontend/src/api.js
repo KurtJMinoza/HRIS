@@ -3741,6 +3741,18 @@ export async function getConsultantPayrollReportXlsxBlob(batchRunId, companyId =
   return res.blob()
 }
 
+export async function getConsultantPayrollAccountingEntryXlsxBlob(batchRunId) {
+  const res = await authenticatedFetch(
+    `/admin/consultant/payroll/batches/${encodeURIComponent(String(batchRunId))}/accounting-entry/xlsx`,
+    { timeoutMs: 120000 },
+  )
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.message || 'Failed to download Consultant Accounting Entry Excel')
+  }
+  return res.blob()
+}
+
 export async function getConsultantPayrollDeductionsXlsxBlob(batchRunId, companyId = null) {
   const params = new URLSearchParams()
   if (companyId != null && companyId !== '') {

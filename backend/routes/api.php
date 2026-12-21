@@ -759,6 +759,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/admin/consultant/payroll/batches/{id}/deductions-report/pdf', [ConsultantPayrollController::class, 'downloadDeductionsReport'])->whereNumber('id');
             Route::get('/admin/consultant/payroll/batches/{id}/report/xlsx', [ConsultantPayrollController::class, 'downloadReportExcel'])->whereNumber('id');
             Route::get('/admin/consultant/payroll/batches/{id}/deductions-report/xlsx', [ConsultantPayrollController::class, 'downloadDeductionsReportExcel'])->whereNumber('id');
+            Route::get('/admin/consultant/payroll/batches/{id}/accounting-entry/xlsx', [ConsultantPayrollController::class, 'downloadAccountingEntryExcel'])->whereNumber('id');
         });
         Route::middleware('permission:payslip.download')->group(function () {
             Route::get('/admin/payslips/{id}/pdf', [AdminPayslipController::class, 'download'])->whereNumber('id');

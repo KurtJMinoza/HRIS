@@ -38,6 +38,7 @@ import {
   getConsultantPayrollDeductionsPdfBlob,
   getConsultantPayrollReportXlsxBlob,
   getConsultantPayrollDeductionsXlsxBlob,
+  getConsultantPayrollAccountingEntryXlsxBlob,
   companyLogoUrl,
 } from '@/api'
 import { useHrBasePath } from '@/contexts/useHrBasePath'
@@ -1286,21 +1287,32 @@ export default function AdminGeneratePayslipsPage() {
 
   const handleDownloadAccountingEntryExcel = async (row) => {
     const id = row?.payroll_batch_run_id
+    const rowModule = payrollRowModuleKind(row)
     const rowCompanyId = Number(row?.company_id || 0)
-    if (id == null || rowCompanyId <= 0 || accountingEntryExcelDownloadingBatchId != null) return
+    if (id == null || accountingEntryExcelDownloadingBatchId != null) return
+    if (rowModule === 'regular' && rowCompanyId <= 0) return
     if (String(row?.batch_run_status || '').toLowerCase() !== 'finalized') return
     if (!canBulkDownloadPayslipZip) return
 
     setAccountingEntryExcelDownloadingBatchId(id)
     try {
-      const blob = await getPayrollAccountingEntryXlsxBlob(id, rowCompanyId)
-      const companyName = String(row?.company_name || 'company').replace(/[^\w-]+/g, '_')
+      const blob =
+        rowModule === 'consultant'
+          ? await getConsultantPayrollAccountingEntryXlsxBlob(id)
+          : await getPayrollAccountingEntryXlsxBlob(id, rowCompanyId)
+      const companyName = (rowModule === 'regular' ? String(row?.company_name || 'company') : rowModule === 'consultant' ? 'Consultant' : 'Execom').replace(
+        /[^\w-]+/g,
+        '_',
+      )
       const start = String(row?.pay_period_start || 'period').slice(0, 10)
       const end = String(row?.pay_period_end || 'period').slice(0, 10)
       savePdfBlob(blob, `ACCOUNTING_ENTRY_${companyName}_${start}_${end}.xlsx`)
       toast({
         title: 'Accounting Entry Excel downloaded',
-        description: `A separate workbook for ${row?.company_name || 'this company'} has started downloading.`,
+        description:
+          rowModule === 'consultant'
+            ? 'Consultant accounting entry (all SBUs) has started downloading.'
+            : `A separate workbook for ${row?.company_name || 'this company'} has started downloading.`,
       })
     } catch (e) {
       toast({
@@ -2400,7 +2412,8 @@ export default function AdminGeneratePayslipsPage() {
                       const showPayrollReportPdf = showBulkPdf && (isDedicatedRow || Number(r.company_id || 0) > 0)
                       const showCompanyExcelDownloads = showPayrollReportPdf && (rowModule === 'regular' ? Number(r.company_id || 0) > 0 : rowModule === 'consultant')
                       const showRefundListDownloads = showCompanyExcelDownloads && Number(r.company_id || 0) > 0
-                      const showAccountingEntryExcel = showCompanyExcelDownloads && Number(r.company_id || 0) > 0
+                      const showAccountingEntryExcel =
+                        showCompanyExcelDownloads && (Number(r.company_id || 0) > 0 || payrollRowModuleKind(r) === 'consultant')
                       const downloadsBusy =
                         bulkDownloadingBatchId === r.payroll_batch_run_id ||
                         payrollReportDownloadingBatchId === r.payroll_batch_run_id ||
