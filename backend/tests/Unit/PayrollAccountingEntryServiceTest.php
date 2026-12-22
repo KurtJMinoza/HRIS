@@ -197,6 +197,8 @@ class PayrollAccountingEntryServiceTest extends TestCase
         $labels = array_column($chartMethod->invoke($service, $apmc, $run), 'label');
 
         $this->assertContains('CONSULTANT SALARIES AND WAGES (NET PAY)', $labels);
+        $this->assertContains('SSS employer\'s share', $labels);
+        $this->assertNotContains('SSS employee and employer\'s share', $labels);
     }
 
     public function test_cutoff_accrual_uses_basic_pay_and_lists_every_row(): void

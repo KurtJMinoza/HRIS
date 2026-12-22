@@ -23,6 +23,12 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  */
 class PayrollAccountingEntryService
 {
+    private const SBU_SSS_EMPLOYER_SHARE_CREDIT_LABEL = 'SSS employer\'s share';
+
+    private const SBU_PAGIBIG_EMPLOYER_SHARE_CREDIT_LABEL = 'Pag-IBIG employer share payable';
+
+    private const SBU_PHILHEALTH_EMPLOYER_SHARE_CREDIT_LABEL = 'PhilHealth employer share';
+
     public function __construct(
         private readonly PayrollReportService $payrollReportService,
         private readonly ThirteenthMonthPayComputationService $thirteenthMonthPay,
@@ -323,9 +329,9 @@ class PayrollAccountingEntryService
                 $add($credits, 'ACCRUED 13TH MONTH', $accrued13thCents, '');
             }
 
-            $add($credits, 'SSS employee and employer\'s share', $employeeSssCents + $employerSssCents, '');
-            $add($credits, 'Pag-IBIG employee and employer share payable', $employeePagibigCents + $employerPagibigCents, '');
-            $add($credits, 'PhilHealth employee and employer share', $employeePhilhealthCents + $employerPhilhealthCents, '');
+            $add($credits, self::SBU_SSS_EMPLOYER_SHARE_CREDIT_LABEL, $employerSssCents, '');
+            $add($credits, self::SBU_PAGIBIG_EMPLOYER_SHARE_CREDIT_LABEL, $employerPagibigCents, '');
+            $add($credits, self::SBU_PHILHEALTH_EMPLOYER_SHARE_CREDIT_LABEL, $employerPhilhealthCents, '');
             $add($credits, 'Withholding tax compensation', $withholdingCents, '');
         } else {
             $add($debits, 'SALARIES AND WAGES', $basicCents, 'Basic Salary (Semi Monthly)');
@@ -546,9 +552,9 @@ class PayrollAccountingEntryService
             ['label' => 'PAG IBIG LOAN', 'side' => 'debit', 'remark' => ''],
             ['label' => 'ADJUSTMENT (REFUND)', 'side' => 'debit', 'remark' => ''],
             ['label' => 'ADJUSTMENT (DEDUCTION)', 'side' => 'credit', 'remark' => ''],
-            ['label' => 'SSS employee and employer\'s share', 'side' => 'credit', 'remark' => ''],
-            ['label' => 'Pag-IBIG employee and employer share payable', 'side' => 'credit', 'remark' => ''],
-            ['label' => 'PhilHealth employee and employer share', 'side' => 'credit', 'remark' => ''],
+            ['label' => self::SBU_SSS_EMPLOYER_SHARE_CREDIT_LABEL, 'side' => 'credit', 'remark' => ''],
+            ['label' => self::SBU_PAGIBIG_EMPLOYER_SHARE_CREDIT_LABEL, 'side' => 'credit', 'remark' => ''],
+            ['label' => self::SBU_PHILHEALTH_EMPLOYER_SHARE_CREDIT_LABEL, 'side' => 'credit', 'remark' => ''],
             ['label' => 'Withholding tax compensation', 'side' => 'credit', 'remark' => ''],
             ['label' => 'EYEGLASS DEDUCTIONS', 'side' => 'credit', 'remark' => ''],
             ['label' => 'ADVANCES TO EMPLOYEES', 'side' => 'credit', 'remark' => ''],
