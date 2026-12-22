@@ -289,18 +289,27 @@ class PayrollAccountingEntryService
                     $homeAllowanceCents += $allowC;
                 }
             }
-            // ponytail: consultant net-pay line is take-home; OT/holiday stay inside that line (not SUPLEMENTAL).
             $sbuSupplementalCents = max(0, $homeSupplementalCents - $homeRefundCents);
+            $consultantSupplementalNetCents = max(0, $consultantHomeSupplementalCents - $consultantHomeRefundCents);
             $sbuRefundCents = $homeAdjustmentRefundCents + $consultantHomeAdjustmentRefundCents;
 
             $employeeNetCents = 0;
-            $consultantNetCents = 0;
+            $consultantFixedTakeHomeCents = 0;
+            $consultantAttendanceTakeHomeCents = 0;
             foreach ($payslips as $payslip) {
+                if ((int) ($payslip->employee?->company_id ?? 0) !== (int) $company->id) {
+                    continue;
+                }
                 $code = trim((string) ($payslip->employee?->employee_code ?? ''));
                 $row = $code !== '' ? $rowsByEmployeeCode->get($code) : null;
-                $netC = $cents(is_array($row) ? ($row['net_pay'] ?? 0) : ($payslip->net_pay ?? 0));
+                $rowArray = is_array($row) ? $row : null;
+                $netC = $this->takeHomeNetPayCents($payslip, $rowArray, $cents);
                 if ($this->payslipIsConsultantPayroll($payslip)) {
-                    $consultantNetCents += $netC;
+                    if ($this->consultantUsesAttendanceDrivenNetSplit($payslip)) {
+                        $consultantAttendanceTakeHomeCents += $netC;
+                    } else {
+                        $consultantFixedTakeHomeCents += $netC;
+                    }
                 } else {
                     $employeeNetCents += $netC;
                 }
@@ -312,11 +321,21 @@ class PayrollAccountingEntryService
                 - max(0, $homeSupplementalCents - $homeRefundCents)
                 - $homeAllowanceCents,
             );
-            $consultantNetPayLineCents = max(0, $consultantNetCents);
+            // Fixed consultants: full take-home on CONSULTANT NET PAY. Attendance-driven: split OT/holiday to SUPPLEMENTAL like employees.
+            $consultantNetPayLineCents = max(
+                0,
+                $consultantFixedTakeHomeCents
+                + max(
+                    0,
+                    $consultantAttendanceTakeHomeCents - $consultantSupplementalNetCents - $consultantHomeAllowanceCents,
+                ),
+            );
+            $sbuSupplementalCents += $consultantSupplementalNetCents;
+            $allowanceLineCents = $homeAllowanceCents + $consultantHomeAllowanceCents;
             $add($debits, 'EMPLOYEE Salaries and wages (NET PAY)', $employeeNetPayLineCents, '');
             $add($debits, 'CONSULTANT SALARIES AND WAGES (NET PAY)', $consultantNetPayLineCents, '');
             $add($debits, 'SUPLEMENTAL INCOME (OT,RD,ND,HP)', $sbuSupplementalCents, '');
-            $add($debits, 'ALLOWANCES', $homeAllowanceCents, '');
+            $add($debits, 'ALLOWANCES', $allowanceLineCents, '');
             $add($debits, '13 MONTH PAY', $thirteenthMonthPayDebitCents, '');
             $add($debits, 'SSS employee share', $employeeSssCents, '');
             $add($debits, 'Pag-IBIG employee share', $employeePagibigCents, '');
@@ -578,11 +597,10 @@ class PayrollAccountingEntryService
 
     private function usesSbuOperatingLayout(Company $company, PayrollBatchRun $run): bool
     {
-        if ($this->isConsultantPayrollRun($run)) {
-            return false;
-        }
+        unset($company);
 
-        return ! $this->isAciParentCompany($company);
+        // ponytail: ACI is an operating SBU on company payroll exports; group chart stays for consultant-only runs.
+        return ! $this->isConsultantPayrollRun($run);
     }
 
     /**
@@ -1394,13 +1412,49 @@ class PayrollAccountingEntryService
             }
             $code = trim((string) ($employee?->employee_code ?? ''));
             $row = collect($rows)->first(fn (array $candidate): bool => trim((string) ($candidate['employee_id'] ?? '')) === $code);
-            $net = is_array($row) ? (float) ($row['net_pay'] ?? 0) : (float) ($payslip->net_pay ?? 0);
-            $homeNetPayCents += $cents($net);
+            $rowArray = is_array($row) ? $row : null;
+            $homeNetPayCents += $this->takeHomeNetPayCents($payslip, $rowArray, $cents);
         }
 
         if ($homeNetPayCents > 0) {
             $add($credits, 'Payroll net pay payable', $homeNetPayCents, '');
         }
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $row
+     */
+    private function takeHomeNetPayCents(Payslip $payslip, ?array $row, callable $cents): int
+    {
+        if (in_array((string) $payslip->status, Payslip::lockingStatuses(), true)) {
+            return $cents($payslip->net_pay ?? 0);
+        }
+
+        if ($row !== null && array_key_exists('net_pay', $row)) {
+            return $cents($row['net_pay']);
+        }
+
+        return $cents($payslip->net_pay ?? 0);
+    }
+
+    private function consultantUsesAttendanceDrivenNetSplit(Payslip $payslip): bool
+    {
+        if (! $this->payslipIsConsultantPayroll($payslip)) {
+            return false;
+        }
+
+        $snapshot = $this->snapshotArray($payslip);
+        $summary = is_array($snapshot['summary'] ?? null) ? $snapshot['summary'] : [];
+
+        if (! empty($summary['consultant_no_work_no_pay'])) {
+            return true;
+        }
+
+        if (! empty($summary['consultant_fixed_payroll'])) {
+            return false;
+        }
+
+        return false;
     }
 
     private function isSbuInternalReceivableDeduction(Company $payingCompany, string $text): bool

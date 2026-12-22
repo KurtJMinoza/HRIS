@@ -161,29 +161,42 @@ class PayrollAccountingEntryServiceTest extends TestCase
         $this->assertArrayNotHasKey('SALARIES PAYABLE HOLD (UNDER CLEARANCE)', $credits);
     }
 
-    public function test_sbu_consultant_net_pay_line_uses_full_take_home_not_basic_split(): void
+    public function test_sbu_consultant_take_home_uses_frozen_payslip_net_not_report_gross(): void
     {
         $service = app(PayrollAccountingEntryService::class);
         $reflection = new ReflectionClass($service);
-        $isConsultant = $reflection->getMethod('payslipIsConsultantPayroll');
-        $isConsultant->setAccessible(true);
+        $takeHome = $reflection->getMethod('takeHomeNetPayCents');
+        $takeHome->setAccessible(true);
+        $cents = static fn (mixed $amount): int => (int) round((float) $amount * 100, 0, PHP_ROUND_HALF_UP);
 
-        $company = new Company(['name' => 'MCHISI AWIC']);
-        $company->id = 7;
-        $employee = new \App\Models\User(['employee_code' => 'EMP-1852', 'company_id' => 7]);
         $payslip = new Payslip([
-            'user_id' => 1,
-            'net_pay' => 4322.12,
+            'status' => Payslip::STATUS_FINALIZED,
+            'net_pay' => 14817.22,
+            'gross_pay' => 18669.88,
             'payroll_module' => Payslip::MODULE_CONSULTANT,
         ]);
-        $payslip->setRelation('employee', $employee);
-        $this->assertTrue($isConsultant->invoke($service, $payslip));
+        $row = ['gross_earnings' => 18669.88, 'net_pay' => 18669.88];
 
-        $basis = $reflection->getMethod('cutoffBasisFromReportRow');
-        $basis->setAccessible(true);
-        $setting = new ThirteenthMonthSetting(['basis_type' => ThirteenthMonthSetting::BASIS_BASIC]);
-        $row = ['regular_basic_pay' => 3937.5, 'gross_earnings' => 4322.12];
-        $this->assertSame(3937.5, $basis->invoke($service, $row, $setting, $payslip));
+        $this->assertSame(1481722, $takeHome->invoke($service, $payslip, $row, $cents));
+    }
+
+    public function test_consultant_attendance_driven_net_split_flag(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $method = (new ReflectionClass($service))->getMethod('consultantUsesAttendanceDrivenNetSplit');
+        $method->setAccessible(true);
+
+        $fixed = new Payslip([
+            'payroll_module' => Payslip::MODULE_CONSULTANT,
+            'snapshot' => ['summary' => ['consultant_fixed_payroll' => true]],
+        ]);
+        $attendance = new Payslip([
+            'payroll_module' => Payslip::MODULE_CONSULTANT,
+            'snapshot' => ['summary' => ['consultant_no_work_no_pay' => true]],
+        ]);
+
+        $this->assertFalse($method->invoke($service, $fixed));
+        $this->assertTrue($method->invoke($service, $attendance));
     }
 
     public function test_sbu_chart_lists_consultant_net_pay_row(): void
@@ -199,6 +212,26 @@ class PayrollAccountingEntryServiceTest extends TestCase
         $this->assertContains('CONSULTANT SALARIES AND WAGES (NET PAY)', $labels);
         $this->assertContains('SSS employer\'s share', $labels);
         $this->assertNotContains('SSS employee and employer\'s share', $labels);
+    }
+
+    public function test_aci_company_payroll_export_uses_sbu_operating_chart(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $reflection = new ReflectionClass($service);
+        $usesSbu = $reflection->getMethod('usesSbuOperatingLayout');
+        $usesSbu->setAccessible(true);
+        $chartMethod = $reflection->getMethod('payrollEntryAccountChart');
+        $chartMethod->setAccessible(true);
+
+        $aci = new Company(['name' => 'Amalgated Capital Inc.']);
+        $run = new PayrollBatchRun(['payroll_module' => null]);
+
+        $this->assertTrue($usesSbu->invoke($service, $aci, $run));
+        $labels = array_column($chartMethod->invoke($service, $aci, $run), 'label');
+        $this->assertContains('CONSULTANT SALARIES AND WAGES (NET PAY)', $labels);
+        $this->assertContains('EMPLOYEE Salaries and wages (NET PAY)', $labels);
+        $this->assertContains('Payroll net pay payable', $labels);
+        $this->assertNotContains('SALARIES AND WAGES', $labels);
     }
 
     public function test_cutoff_accrual_uses_basic_pay_and_lists_every_row(): void
