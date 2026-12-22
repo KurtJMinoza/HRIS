@@ -2990,6 +2990,7 @@ class PayslipService
         );
         $summary['display_gross_pay'] = round((float) ($summary['display_gross_pay'] ?? $payslip->gross_pay ?? 0), 2);
         $summary['display_net_pay'] = round((float) ($summary['display_net_pay'] ?? $payslip->net_pay ?? 0), 2);
+        $summary = $this->hydrateRefundDisplayLabelsInSummary($summary);
         if (! $this->usesConsultantFixedPayslipLayout($out, $summary) && ! $this->isExecomSnapshot($out, $summary)) {
             $summary['attendance_refund'] = $this->attendanceRefundIncludedInBasicPayAmount($summary);
             $summary['leave_with_pay'] = $this->leaveWithPayReportBreakdownAmount($summary);
@@ -4261,6 +4262,7 @@ class PayslipService
             $regularHourlyRate,
             $regularPayPresentDays
         );
+        $summary = $this->hydrateRefundDisplayLabelsInSummary($summary);
         $summary['daily_computation_earning_lines'] = $this->normalizePayslipLineList(
             $summary['daily_computation_earning_lines'] ?? [],
             'Daily computation earning',
@@ -7617,6 +7619,86 @@ class PayslipService
     /**
      * @param  array<string, mixed>  $line
      */
+    /**
+     * @param  array<string, mixed>  $line
+     */
+    public function refundLineDisplayLabel(array $line): string
+    {
+        $stored = trim((string) ($line['label'] ?? $line['name'] ?? ''));
+        $refundId = (int) data_get($line, 'metadata.refund_request_id', 0);
+        if ($refundId <= 0) {
+            return $stored !== '' ? $stored : 'Payroll Adjustment';
+        }
+
+        $refund = RefundRequest::query()->find($refundId);
+        if (! $refund instanceof RefundRequest) {
+            return $stored !== '' ? $stored : 'Payroll Adjustment';
+        }
+
+        $reasonLabel = trim((string) $refund->payslipReasonDisplayLabel());
+        if ($reasonLabel === '' || strcasecmp($reasonLabel, 'Other') === 0) {
+            return $stored !== '' ? $stored : 'Payroll Adjustment';
+        }
+
+        if (preg_match('/^(Payroll Adjustment|Payroll Refund|Attendance Refund)\s*[—–-]\s*Other$/iu', $stored) === 1) {
+            return preg_replace(
+                '/\s*Other$/iu',
+                ' '.$reasonLabel,
+                $stored,
+            ) ?? $stored;
+        }
+
+        if (preg_match('/^Payroll Recovery\s*[—–-]\s*Other$/iu', $stored) === 1) {
+            return 'Payroll Recovery — '.$reasonLabel;
+        }
+
+        if ($stored !== '' && ! preg_match('/\s[—–-]\s*Other$/iu', $stored)) {
+            return $stored;
+        }
+
+        $component = strtolower(trim((string) ($line['component_code'] ?? $line['key'] ?? '')));
+        $isRecovery = str_contains($component, 'payroll_recovery_');
+        if ($isRecovery) {
+            return 'Payroll Recovery — '.$reasonLabel;
+        }
+
+        $componentLabel = 'Payroll Adjustment';
+        if (str_contains($component, 'refund_non_basic') || str_contains($component, 'standalone')) {
+            $componentLabel = 'Payroll Refund';
+        } elseif ($refund->reason === RefundRequest::REASON_SALARY_REFUND) {
+            $componentLabel = 'Salary Refund';
+        }
+
+        if (strcasecmp($componentLabel, $reasonLabel) === 0) {
+            return $componentLabel;
+        }
+
+        return $componentLabel.' — '.$reasonLabel;
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     * @return array<string, mixed>
+     */
+    private function hydrateRefundDisplayLabelsInSummary(array $summary): array
+    {
+        foreach (['payslip_earning_lines', 'payslip_deduction_lines', 'daily_computation_earning_lines'] as $field) {
+            $lines = is_array($summary[$field] ?? null) ? $summary[$field] : [];
+            foreach ($lines as $index => $line) {
+                if (! is_array($line) || ! $this->isPayrollAdjustmentRefundLine($line)) {
+                    continue;
+                }
+                $label = $this->refundLineDisplayLabel($line);
+                $line['label'] = $label;
+                $line['name'] = $label;
+                $lines[$index] = $line;
+            }
+            $summary[$field] = array_values($lines);
+        }
+
+        return $summary;
+    }
+
     public function isPayrollAdjustmentRefundLine(array $line): bool
     {
         $metadata = is_array($line['metadata'] ?? null) ? $line['metadata'] : [];

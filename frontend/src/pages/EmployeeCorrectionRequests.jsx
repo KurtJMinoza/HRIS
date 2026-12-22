@@ -75,6 +75,8 @@ import {
   formatTimeOnly,
 } from '@/lib/presenceFilingTable'
 import { sanitizeApprovalDisplayText } from '@/lib/approvalText'
+import { EMPTY_PLACEHOLDER } from '@/lib/formatEmpty'
+import { formatClockTimeDisplay, formatTimeInputHint, toHhMm } from '@/lib/timeFormat'
 import {
   EmployeeAvatarNameRoleCell,
   ReviewStatusTableBadge,
@@ -149,13 +151,13 @@ function formatDateTime(iso) {
 
 function formatAttendanceDetailTime(value) {
   if (!value) return 'Missing'
-  if (/^\d{2}:\d{2}/.test(String(value))) {
-    const [hour, minute] = String(value).split(':')
-    const d = new Date()
-    d.setHours(Number(hour), Number(minute), 0, 0)
-    return d.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })
+  const hhmm = toHhMm(String(value))
+  if (hhmm) {
+    const label = formatClockTimeDisplay(hhmm)
+    return label === EMPTY_PLACEHOLDER ? 'Missing' : label
   }
-  return new Date(value).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })
+  const displayed = formatClockTimeDisplay(value)
+  return displayed === EMPTY_PLACEHOLDER ? 'Missing' : displayed
 }
 
 function AttendanceDetailNotice({ detail, loading, error }) {
@@ -1467,8 +1469,13 @@ function EmployeeCorrectionRequestsSelfService() {
                       value={fileTimeIn}
                       onChange={(e) => setFileTimeIn(e.target.value)}
                     />
+                    {fileTimeIn ? (
+                      <p className="text-sm font-semibold tabular-nums text-foreground" aria-live="polite">
+                        {formatTimeInputHint(fileTimeIn)}
+                      </p>
+                    ) : null}
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Enter the actual time you clocked in.
+                      Enter the actual time you clocked in (12-hour time shown above).
                     </p>
                   </div>
                 )}
@@ -1485,8 +1492,13 @@ function EmployeeCorrectionRequestsSelfService() {
                       value={fileTimeOut}
                       onChange={(e) => setFileTimeOut(e.target.value)}
                     />
+                    {fileTimeOut ? (
+                      <p className="text-sm font-semibold tabular-nums text-foreground" aria-live="polite">
+                        {formatTimeInputHint(fileTimeOut)}
+                      </p>
+                    ) : null}
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Enter the actual time you clocked out.
+                      Enter the actual time you clocked out (12-hour time shown above).
                     </p>
                   </div>
                 )}

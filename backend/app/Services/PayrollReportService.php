@@ -686,6 +686,28 @@ class PayrollReportService
      * @param  Collection<int, Payslip>  $payslips
      * @return array<string, mixed>
      */
+    public function buildReportPayloadForPayslips(
+        PayrollBatchRun $run,
+        ?Company $company,
+        User $actor,
+        Collection $payslips,
+        bool $deductionOnly = false,
+    ): array {
+        if ((string) $run->status !== PayrollBatchRun::STATUS_FINALIZED) {
+            throw new \RuntimeException('Payroll Report PDF is only available for finalized payroll runs.');
+        }
+
+        if ($payslips->isEmpty()) {
+            throw new \RuntimeException('No finalized payslips were found for this payroll slice.');
+        }
+
+        return $this->buildReportPayloadFromPayslips($run, $company, $actor, $payslips, $deductionOnly);
+    }
+
+    /**
+     * @param  Collection<int, Payslip>  $payslips
+     * @return array<string, mixed>
+     */
     private function buildReportPayloadFromPayslips(
         PayrollBatchRun $run,
         ?Company $company,
@@ -1245,7 +1267,7 @@ class PayrollReportService
                 }
                 $reason = $this->refundReasonFromLine($line);
                 $isBasicPay = RefundRequest::isBasicPayConnectedRefundReason($reason);
-                if (! $isBasicPay && $reason === null) {
+                if (! $isBasicPay) {
                     $source = strtolower(trim((string) ($line['source'] ?? $line['category'] ?? '')));
                     $component = strtolower(trim((string) ($line['component_code'] ?? $line['key'] ?? '')));
                     $isBasicPay = in_array($source, ['basic_pay', 'paid_leave'], true)
@@ -1366,6 +1388,10 @@ class PayrollReportService
     /** @param array<string,mixed> $line */
     private function earningDetailLabel(array $line): string
     {
+        if ($this->payslipService->isPayrollAdjustmentRefundLine($line)) {
+            return $this->payslipService->refundLineDisplayLabel($line);
+        }
+
         $genericLabels = ['other', 'other earning', 'other earnings', 'earning', 'payroll adjustment'];
         foreach (['label', 'name', 'component_name', 'description', 'component_code', 'code', 'key'] as $field) {
             $label = trim((string) ($line[$field] ?? ''));

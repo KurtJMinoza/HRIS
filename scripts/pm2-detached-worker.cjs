@@ -58,7 +58,7 @@ function run(args) {
     env: { ...process.env, PM2_HOME: pm2Home, PM2_DETACHED: '1' },
     encoding: 'utf8',
     windowsHide: true,
-    timeout: 120000,
+    timeout: 300000,
   });
   if (result.stdout) {
     log(result.stdout.trim().slice(-2000));
@@ -73,10 +73,10 @@ function run(args) {
   return result.status ?? 1;
 }
 
-function portUp(port, requestPath) {
+function portUp(port, requestPath, timeoutMs = 5000) {
   return new Promise((resolve) => {
     const req = http.get(
-      { host: '127.0.0.1', port, path: requestPath, timeout: 2500 },
+      { host: '127.0.0.1', port, path: requestPath, timeout: timeoutMs },
       (res) => {
         res.resume();
         resolve(res.statusCode >= 200 && res.statusCode < 500);
@@ -104,8 +104,14 @@ async function ensureStack() {
     return;
   }
   const viteUp = await portUp(frontendDevPort, '/');
-  const octaneUp = await portUp(octanePort, '/api/public-settings');
+  const octaneUp = await portUp(octanePort, '/api/public-settings', 8000);
   if (viteUp && octaneUp) {
+    consecutiveFailures = 0;
+    return;
+  }
+  // ponytail: heavy pages (e.g. Attendance Corrections approval tab) can stall Octane for a
+  // few seconds. Killing the whole PM2 stack while Vite is still up looks like "HRIS restarted".
+  if (viteUp) {
     consecutiveFailures = 0;
     return;
   }

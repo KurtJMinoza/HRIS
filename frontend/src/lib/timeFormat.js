@@ -62,6 +62,12 @@ export function toHhMm(value) {
  * @param {string|null|undefined} value
  * @returns {string}
  */
+/** Shown beside `<input type="time">` so every PC sees AM/PM even when the native control is 24h. */
+export function formatTimeInputHint(hhmm) {
+  if (!hhmm || typeof hhmm !== 'string') return ''
+  return formatHHmmTo12h(hhmm.trim()) || ''
+}
+
 export function formatHHmmTo12h(value) {
   if (value == null || value === '') return ''
   const s = String(value).trim()

@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\EmployeeBankAccount;
 use App\Models\PayrollBatchRun;
 use App\Models\Payslip;
+use App\Models\RefundRequest;
 use App\Models\ThirteenthMonthSetting;
 use App\Models\User;
 use App\Support\PayslipGovernmentDeductionBuckets;
@@ -40,13 +41,31 @@ class PayrollAccountingEntryService
             throw new \RuntimeException('Accounting entries are only available for finalized payroll runs.');
         }
 
-        $payslips = $this->finalizedPayslipsForRunCompany($run, $company);
+        $standardPayslips = $this->finalizedPayslipsForRunCompany($run, $company);
+        $consultantOverlay = $this->finalizedConsultantOverlayForCompany($run, $company, $actor);
+        $payslips = $standardPayslips;
+        if ($consultantOverlay !== null) {
+            $payslips = $payslips
+                ->concat($consultantOverlay['payslips'])
+                ->unique('user_id')
+                ->values();
+        }
+
         if ($payslips->isEmpty()) {
             throw new \RuntimeException('No finalized payslips were found for this company and payroll run.');
         }
 
         $payslips->load(['employee.company:id,name']);
-        $payload = $this->payrollReportService->buildReportPayload($run, $company, $actor);
+        if ($standardPayslips->isNotEmpty()) {
+            $payload = $this->payrollReportService->buildReportPayload($run, $company, $actor);
+            if ($consultantOverlay !== null) {
+                $payload = $this->mergeReportPayloads($payload, $consultantOverlay['payload']);
+            }
+        } elseif ($consultantOverlay !== null) {
+            $payload = $consultantOverlay['payload'];
+        } else {
+            throw new \RuntimeException('No finalized payslips were found for this company and payroll run.');
+        }
         $slug = Str::slug($company->name, '_') ?: 'company';
 
         return $this->buildAccountingEntryExcel(
@@ -125,6 +144,9 @@ class PayrollAccountingEntryService
         $debits = [];
         $credits = [];
         $thirteenthDetailRows = [];
+        $sbuOperating = $this->usesSbuOperatingLayout($company, $run);
+        $chartEntries = $this->payrollEntryAccountChart($company, $run);
+        $accountingSheetTitle = $sbuOperating ? 'ACCOUNTING ENTRY' : 'PAYROLL ENTRY';
 
         $basicCents = 0;
         $supplementalCents = 0;
@@ -190,36 +212,145 @@ class PayrollAccountingEntryService
         $thirteenthCutoff = $this->buildThirteenthCutoffDetail($run, $payslips, $rows, $thirteenthSetting);
         $accrued13thCents = $thirteenthCutoff['accrued_cents'];
 
-        $add($debits, 'SALARIES AND WAGES', $basicCents, 'Basic Salary (Semi Monthly)');
-        $add($debits, 'SUPPLEMENTAL INCOME', $supplementalCents, 'Overtime, Night Differential, Rest Day OT, Spl/Hol Pay');
-        $add($debits, 'ALLOWANCES/DE MENIMES', $allowanceCents + $deMinimisCents, 'De Minimis');
         $includeThirteenthRun = (bool) $run->include_13th_month_pay || (bool) $run->include_thirteenth_month;
         $thirteenthMonthPayDebitCents = $includeThirteenthRun ? $thirteenthPaidCents : $accrued13thCents;
-        $add($debits, '13TH MONTH PAY', $thirteenthMonthPayDebitCents, 'This cutoff payout');
-        $add($debits, 'Adjustment (refund)', $nonBasicRefundCents, 'Non-basic pay refund grossed into earnings');
-        $add($debits, 'SALARIES & WAGES SHARED EXPENSE', $employerStatutoryCents, 'Employer SSS, PHIC, HDMF');
-
-        if ($includeThirteenthRun) {
-            $add($credits, 'ACCRUED 13TH MONTH PAY', $thirteenthPaidCents, 'Clear accrual on 13th month payout');
-        }
-        $add($debits, 'ACCRUED 13TH MONTH PAY', 0, 'Amt base on total 13th mo pay');
 
         $totals = $payload['totals'];
         $employeeSssCents = $cents($totals['sss'] ?? 0);
         $employeePhilhealthCents = $cents($totals['philhealth'] ?? 0);
         $employeePagibigCents = $cents($totals['pagibig'] ?? 0);
         $withholdingCents = $cents($totals['withholding_tax'] ?? 0);
+        $employerSssCents = $this->employerShareCents($payslips, 'sss', $cents);
+        $employerPhilhealthCents = $this->employerShareCents($payslips, 'philhealth', $cents);
+        $employerPagibigCents = $this->employerShareCents($payslips, 'pagibig', $cents);
 
-        $add($credits, 'SSS CONTRI PAYABLE', $employeeSssCents + $this->employerShareCents($payslips, 'sss', $cents), 'Employee/Employer Share');
-        $add($credits, 'PHIC CONTRI PAYABLE', $employeePhilhealthCents + $this->employerShareCents($payslips, 'philhealth', $cents), 'Employee/Employer Share');
-        $add($credits, 'HDMF CONTRI PAYABLE', $employeePagibigCents + $this->employerShareCents($payslips, 'pagibig', $cents), 'Employee/Employer Share');
-        $add($credits, 'WITHHOLDING TAX PAYABLE', $withholdingCents, '');
+        if ($sbuOperating) {
+            $homeSupplementalCents = 0;
+            $homeRefundCents = 0;
+            $homeAdjustmentRefundCents = 0;
+            $consultantHomeSupplementalCents = 0;
+            $consultantHomeRefundCents = 0;
+            $consultantHomeAdjustmentRefundCents = 0;
+            foreach ($rows as $row) {
+                $code = trim((string) ($row['employee_id'] ?? ''));
+                $payslip = $payslips->first(function (Payslip $candidate) use ($code): bool {
+                    $employeeCode = trim((string) ($candidate->employee?->employee_code ?? ''));
+
+                    return $employeeCode !== '' && $employeeCode === $code;
+                });
+                $homeCompanyId = (int) ($payslip?->employee?->company_id ?? 0);
+                if ($homeCompanyId !== (int) $company->id) {
+                    continue;
+                }
+                if ($payslip) {
+                    [$supplementalRefundOffset, $adjustmentRefund] = $this->sbuRefundSplitCentsFromPayslip($payslip, $run, $cents);
+                } else {
+                    $supplementalRefundOffset = $cents($row['non_basic_pay_refund_total'] ?? 0);
+                    $adjustmentRefund = $supplementalRefundOffset;
+                }
+                $thirteenth = $payslip ? $this->thirteenthMonthPayAmount($payslip) : 0.0;
+                $thirteenthCents = $cents($thirteenth);
+                $suppC = max(0, $cents($row['overtime_pay'] ?? 0)
+                    + $cents($row['night_differential'] ?? 0)
+                    + $cents($row['other_earnings'] ?? 0)
+                    - $thirteenthCents);
+                if ($payslip && $this->payslipIsConsultantPayroll($payslip)) {
+                    $consultantHomeRefundCents += $supplementalRefundOffset;
+                    $consultantHomeAdjustmentRefundCents += $adjustmentRefund;
+                    $consultantHomeSupplementalCents += $suppC;
+                } else {
+                    $homeRefundCents += $supplementalRefundOffset;
+                    $homeAdjustmentRefundCents += $adjustmentRefund;
+                    $homeSupplementalCents += $suppC;
+                }
+            }
+            $homeAllowanceCents = 0;
+            $consultantHomeAllowanceCents = 0;
+            foreach ($payslips as $payslip) {
+                if ((int) ($payslip->employee?->company_id ?? 0) !== (int) $company->id) {
+                    continue;
+                }
+                [$deMinimis, $taxableAllowance] = $this->allowanceSplitCents($payslip, $cents);
+                $allowC = $deMinimis + $taxableAllowance;
+                if ($deMinimis === 0 && $taxableAllowance === 0) {
+                    $code = trim((string) ($payslip->employee?->employee_code ?? ''));
+                    $row = $code !== '' ? $rowsByEmployeeCode->get($code) : null;
+                    $allowC += $cents(is_array($row) ? ($row['allowance'] ?? 0) : 0);
+                }
+                if ($this->payslipIsConsultantPayroll($payslip)) {
+                    $consultantHomeAllowanceCents += $allowC;
+                } else {
+                    $homeAllowanceCents += $allowC;
+                }
+            }
+            // ponytail: consultant net-pay line is take-home; OT/holiday stay inside that line (not SUPLEMENTAL).
+            $sbuSupplementalCents = max(0, $homeSupplementalCents - $homeRefundCents);
+            $sbuRefundCents = $homeAdjustmentRefundCents + $consultantHomeAdjustmentRefundCents;
+
+            $employeeNetCents = 0;
+            $consultantNetCents = 0;
+            foreach ($payslips as $payslip) {
+                $code = trim((string) ($payslip->employee?->employee_code ?? ''));
+                $row = $code !== '' ? $rowsByEmployeeCode->get($code) : null;
+                $netC = $cents(is_array($row) ? ($row['net_pay'] ?? 0) : ($payslip->net_pay ?? 0));
+                if ($this->payslipIsConsultantPayroll($payslip)) {
+                    $consultantNetCents += $netC;
+                } else {
+                    $employeeNetCents += $netC;
+                }
+            }
+            // ponytail: net payslip already includes supplemental/allowance; break them out on separate DR lines.
+            $employeeNetPayLineCents = max(
+                0,
+                $employeeNetCents
+                - max(0, $homeSupplementalCents - $homeRefundCents)
+                - $homeAllowanceCents,
+            );
+            $consultantNetPayLineCents = max(0, $consultantNetCents);
+            $add($debits, 'EMPLOYEE Salaries and wages (NET PAY)', $employeeNetPayLineCents, '');
+            $add($debits, 'CONSULTANT SALARIES AND WAGES (NET PAY)', $consultantNetPayLineCents, '');
+            $add($debits, 'SUPLEMENTAL INCOME (OT,RD,ND,HP)', $sbuSupplementalCents, '');
+            $add($debits, 'ALLOWANCES', $homeAllowanceCents, '');
+            $add($debits, '13 MONTH PAY', $thirteenthMonthPayDebitCents, '');
+            $add($debits, 'SSS employee share', $employeeSssCents, '');
+            $add($debits, 'Pag-IBIG employee share', $employeePagibigCents, '');
+            $add($debits, 'PhilHealth employee share', $employeePhilhealthCents, '');
+            $add($debits, 'ADJUSTMENT (REFUND)', $sbuRefundCents, '');
+
+            if ($includeThirteenthRun) {
+                $add($credits, 'ACCRUED 13TH MONTH', $thirteenthPaidCents, '');
+            } elseif ($accrued13thCents > 0) {
+                $add($credits, 'ACCRUED 13TH MONTH', $accrued13thCents, '');
+            }
+
+            $add($credits, 'SSS employee and employer\'s share', $employeeSssCents + $employerSssCents, '');
+            $add($credits, 'Pag-IBIG employee and employer share payable', $employeePagibigCents + $employerPagibigCents, '');
+            $add($credits, 'PhilHealth employee and employer share', $employeePhilhealthCents + $employerPhilhealthCents, '');
+            $add($credits, 'Withholding tax compensation', $withholdingCents, '');
+        } else {
+            $add($debits, 'SALARIES AND WAGES', $basicCents, 'Basic Salary (Semi Monthly)');
+            $add($debits, 'SUPPLEMENTAL INCOME', $supplementalCents, 'Overtime, Night Differential, Rest Day OT, Spl/Hol Pay');
+            $add($debits, 'ALLOWANCES/DE MENIMES', $allowanceCents + $deMinimisCents, 'De Minimis');
+            $add($debits, '13TH MONTH PAY', $thirteenthMonthPayDebitCents, 'This cutoff payout');
+            $add($debits, 'Adjustment (refund)', $nonBasicRefundCents, 'Non-basic pay refund grossed into earnings');
+            $add($debits, 'SALARIES & WAGES SHARED EXPENSE', $employerStatutoryCents, 'Employer SSS, PHIC, HDMF');
+
+            if ($includeThirteenthRun) {
+                $add($credits, 'ACCRUED 13TH MONTH PAY', $thirteenthPaidCents, 'Clear accrual on 13th month payout');
+            }
+            $add($debits, 'ACCRUED 13TH MONTH PAY', 0, 'Amt base on total 13th mo pay');
+
+            $add($credits, 'SSS CONTRI PAYABLE', $employeeSssCents + $employerSssCents, 'Employee/Employer Share');
+            $add($credits, 'PHIC CONTRI PAYABLE', $employeePhilhealthCents + $employerPhilhealthCents, 'Employee/Employer Share');
+            $add($credits, 'HDMF CONTRI PAYABLE', $employeePagibigCents + $employerPagibigCents, 'Employee/Employer Share');
+            $add($credits, 'WITHHOLDING TAX PAYABLE', $withholdingCents, '');
+        }
 
         $otherDeductionCredits = [];
         foreach ($rows as $row) {
             foreach ($row['other_deduction_details'] ?? [] as $key => $amount) {
                 $sourceLabel = trim((string) ($row['other_deduction_detail_labels'][$key] ?? '')) ?: 'Other deductions';
-                [$accountLabel, $remark] = $this->classifyOtherDeduction($sourceLabel, $company, $companies->all());
+                [$accountLabel, $remark] = $this->classifyOtherDeduction($sourceLabel, $company, $companies->all(), $sbuOperating);
                 $add($otherDeductionCredits, $accountLabel, $cents($amount), $remark);
             }
         }
@@ -231,11 +362,16 @@ class PayrollAccountingEntryService
         $detailedOtherCents = array_sum(array_map(fn (array $m): int => (int) ($m['amount'] ?? 0), $otherDeductionCredits));
         $expectedOtherCents = $cents($totals['other_deductions'] ?? 0);
         if ($expectedOtherCents > $detailedOtherCents) {
-            $add($credits, 'SALARY DEDUCTION', $expectedOtherCents - $detailedOtherCents, 'Employee SD within assigned company');
+            $fallback = $sbuOperating ? 'ADJUSTMENT (DEDUCTION)' : 'SALARY DEDUCTION';
+            $fallbackRemark = $sbuOperating ? '' : 'Employee SD within assigned company';
+            $add($credits, $fallback, $expectedOtherCents - $detailedOtherCents, $fallbackRemark);
         }
 
         $isConsultantRun = $this->isConsultantPayrollRun($run);
-        if (! $isConsultantRun) {
+        if ($sbuOperating) {
+            $this->applySbuIntercompanySettlementCredits($credits, $add, $payslips, $rowsByEmployeeCode, $company, $companyById, $cents);
+            $this->applySbuBankSettlementCredits($credits, $add, $payslips, $rows, $company, $cents);
+        } elseif (! $isConsultantRun) {
             $this->applyIntercompanySettlementCredits(
                 $credits,
                 $add,
@@ -248,30 +384,32 @@ class PayrollAccountingEntryService
         }
 
         $netPayCents = $cents($totals['net_pay'] ?? 0);
-        if ($isConsultantRun) {
-            if (! $includeThirteenthRun && $accrued13thCents > 0) {
-                $add($credits, 'ACCRUED 13TH MONTH PAY', $accrued13thCents, 'Amt base on total 13th mo pay');
-            }
-            $add($credits, 'SALARIES & WAGES PAYABLE', $netPayCents, 'Net Salaries and Wages (Payroll bank name)');
-        } elseif ($this->isAciParentCompany($company)) {
-            $homeNetCents = 0;
-            foreach ($payslips as $payslip) {
-                $homeCompanyId = (int) ($payslip->employee?->company_id ?? 0);
-                if ($homeCompanyId > 0 && $homeCompanyId !== (int) $company->id) {
-                    $code = trim((string) ($payslip->employee?->employee_code ?? ''));
-                    $row = $code !== '' ? $rowsByEmployeeCode->get($code) : null;
-                    $homeNetCents += $cents(is_array($row) ? ($row['net_pay'] ?? 0) : ($payslip->net_pay ?? 0));
+        if (! $sbuOperating) {
+            if ($isConsultantRun) {
+                if (! $includeThirteenthRun && $accrued13thCents > 0) {
+                    $add($credits, 'ACCRUED 13TH MONTH PAY', $accrued13thCents, 'Amt base on total 13th mo pay');
                 }
+                $add($credits, 'SALARIES & WAGES PAYABLE', $netPayCents, 'Net Salaries and Wages (Payroll bank name)');
+            } elseif ($this->isAciParentCompany($company)) {
+                $homeNetCents = 0;
+                foreach ($payslips as $payslip) {
+                    $homeCompanyId = (int) ($payslip->employee?->company_id ?? 0);
+                    if ($homeCompanyId > 0 && $homeCompanyId !== (int) $company->id) {
+                        $code = trim((string) ($payslip->employee?->employee_code ?? ''));
+                        $row = $code !== '' ? $rowsByEmployeeCode->get($code) : null;
+                        $homeNetCents += $cents(is_array($row) ? ($row['net_pay'] ?? 0) : ($payslip->net_pay ?? 0));
+                    }
+                }
+                $add($credits, 'SALARIES & WAGES PAYABLE', max(0, $netPayCents - $homeNetCents), 'Net Salaries and Wages (Payroll bank name)');
+            } else {
+                $this->applyBankSettlementCredits($credits, $add, $payslips, $rows, $company, $companyById, $cents, $netPayCents);
             }
-            $add($credits, 'SALARIES & WAGES PAYABLE', max(0, $netPayCents - $homeNetCents), 'Net Salaries and Wages (Payroll bank name)');
-        } else {
-            $this->applyBankSettlementCredits($credits, $add, $payslips, $rows, $company, $companyById, $cents, $netPayCents);
         }
 
-        $this->reconcileDifference($debits, $credits, $netPayCents, $cents($totals['gross_earnings'] ?? 0));
+        $this->reconcileDifference($debits, $credits, $netPayCents, $cents($totals['gross_earnings'] ?? 0), $sbuOperating);
 
-        $this->seedChartAccountSlots($debits, $credits);
-        $accountRows = $this->buildAccountRowsFromChart($debits, $credits);
+        $this->seedChartAccountSlots($debits, $credits, $chartEntries);
+        $accountRows = $this->buildAccountRowsFromChart($debits, $credits, $chartEntries);
 
         $start = $run->pay_period_start?->toDateString() ?? 'unknown';
         $end = $run->pay_period_end?->toDateString() ?? 'unknown';
@@ -280,16 +418,36 @@ class PayrollAccountingEntryService
         $rawPayDate = $payload['reportPayDate'] ?? $run->reference_date;
         $payDate = $rawPayDate ? \Illuminate\Support\Carbon::parse($rawPayDate)->format('F j, Y') : '';
 
-        $write = static function () use ($accountRows, $entryTitle, $start, $end, $payDate): void {
+        $thirteenthCutoffDetail = $thirteenthCutoff['detail'] ?? [];
+
+        $write = static function () use ($accountRows, $entryTitle, $start, $end, $payDate, $accountingSheetTitle, $thirteenthCutoffDetail, $thirteenthCutoff): void {
             $spreadsheet = new Spreadsheet;
             $spreadsheet->getProperties()
                 ->setCreator('AGCTEK HRIS')
                 ->setTitle('Payroll Accounting Entry - '.$entryTitle)
                 ->setSubject('Finalized payroll accounting entry');
 
-            $entrySheet = $spreadsheet->getActiveSheet();
-            $entrySheet->setTitle('Accounting Entry');
-            self::writeAccountingEntrySheet($entrySheet, $accountRows, $entryTitle, $start, $end, $payDate);
+            if ($thirteenthCutoffDetail !== []) {
+                $entrySheet = $spreadsheet->getActiveSheet();
+                $entrySheet->setTitle('Accounting Entry');
+                self::writeAccountingEntrySheet($entrySheet, $accountRows, $entryTitle, $start, $end, $payDate, $accountingSheetTitle);
+                $thirteenthSheet = $spreadsheet->createSheet();
+                $thirteenthSheet->setTitle('13th Month');
+                self::writeThirteenthMonthDetailSheet(
+                    $thirteenthSheet,
+                    $thirteenthCutoffDetail,
+                    is_array($thirteenthCutoff['totals'] ?? null) ? $thirteenthCutoff['totals'] : [],
+                    $entryTitle,
+                    $start,
+                    $end,
+                    $payDate,
+                );
+                $spreadsheet->setActiveSheetIndex(0);
+            } else {
+                $entrySheet = $spreadsheet->getActiveSheet();
+                $entrySheet->setTitle('Accounting Entry');
+                self::writeAccountingEntrySheet($entrySheet, $accountRows, $entryTitle, $start, $end, $payDate, $accountingSheetTitle);
+            }
 
             (new Xlsx($spreadsheet))->save('php://output');
             $spreadsheet->disconnectWorksheets();
@@ -310,7 +468,19 @@ class PayrollAccountingEntryService
     /**
      * @return list<array{label:string,side:string,remark:string}>
      */
-    private function payrollEntryAccountChart(): array
+    private function payrollEntryAccountChart(Company $company, PayrollBatchRun $run): array
+    {
+        if ($this->usesSbuOperatingLayout($company, $run)) {
+            return $this->sbuOperatingAccountChart($company);
+        }
+
+        return $this->groupPayrollEntryAccountChart();
+    }
+
+    /**
+     * @return list<array{label:string,side:string,remark:string}>
+     */
+    private function groupPayrollEntryAccountChart(): array
     {
         $dueToCompanies = [
             'ACI', 'ALI', 'APMC', 'AWIC', 'EAZZYGAS', 'MCHISI - FAMES', 'MCHISI - LPG',
@@ -335,7 +505,7 @@ class PayrollAccountingEntryService
             ['label' => 'HDMF LOAN PAYABLE', 'side' => 'credit', 'remark' => 'Employee Pag-ibig/HDMF Loan'],
             ['label' => 'WITHHOLDING TAX PAYABLE', 'side' => 'credit', 'remark' => ''],
             ['label' => 'SALARY DEDUCTION', 'side' => 'credit', 'remark' => 'Employee SD within assigned company'],
-            ['label' => 'IDEAL VISION PAYABLE', 'side' => 'credit', 'remark' => 'Employee Payable to Ideal Vision'],
+            ['label' => 'EYEGLASS DEDUCTIONS', 'side' => 'credit', 'remark' => ''],
             ['label' => 'ADVANCES TO EMPLOYEES', 'side' => 'credit', 'remark' => ''],
             ['label' => 'ACCOUNTS RECEIVABLE', 'side' => 'credit', 'remark' => ''],
             ['label' => 'CASH BOND', 'side' => 'credit', 'remark' => ''],
@@ -355,13 +525,67 @@ class PayrollAccountingEntryService
     }
 
     /**
-     * @param  array<string, array{amount:int,remarks?:array<string,bool>}>  $debits
-     * @param  array<string, array{amount:int,remarks?:array<string,bool>}>  $credits
+     * @return list<array{label:string,side:string,remark:string}>
      */
-    private function seedChartAccountSlots(array &$debits, array &$credits): void
+    /**
+     * @return list<array{label:string,side:string,remark:string}>
+     */
+    private function sbuOperatingAccountChart(Company $company): array
     {
-        foreach ($this->payrollEntryAccountChart() as $entry) {
-            if ($this->isDueToFromChartLabel($entry['label'])) {
+        $rows = [
+            ['label' => 'EMPLOYEE Salaries and wages (NET PAY)', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'CONSULTANT SALARIES AND WAGES (NET PAY)', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'SUPLEMENTAL INCOME (OT,RD,ND,HP)', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'ALLOWANCES', 'side' => 'debit', 'remark' => ''],
+            ['label' => '13 MONTH PAY', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'SSS employee share', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'Pag-IBIG employee share', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'PhilHealth employee share', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'SSS LOAN', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'SSS CALAMITY LOAN', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'PAG IBIG LOAN', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'ADJUSTMENT (REFUND)', 'side' => 'debit', 'remark' => ''],
+            ['label' => 'ADJUSTMENT (DEDUCTION)', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'SSS employee and employer\'s share', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'Pag-IBIG employee and employer share payable', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'PhilHealth employee and employer share', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'Withholding tax compensation', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'EYEGLASS DEDUCTIONS', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'ADVANCES TO EMPLOYEES', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'CASH BOND', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'ACCOUNTS RECEIVABLES ', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'DUE TO AWIC', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'DUE TO ACI', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'DUE TO LPG', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'DUE TO INDUSTRIES', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'DUE TO ALI', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'DUE TO APMC', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'DUE TO FAMES', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'ACCRUED 13TH MONTH', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'SALARIES PAYABLE HOLD (UNDER CLEARANCE)', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'CASH (NO ATM)', 'side' => 'credit', 'remark' => ''],
+            ['label' => 'Payroll net pay payable', 'side' => 'credit', 'remark' => ''],
+        ];
+
+        return $rows;
+    }
+
+    private function usesSbuOperatingLayout(Company $company, PayrollBatchRun $run): bool
+    {
+        if ($this->isConsultantPayrollRun($run)) {
+            return false;
+        }
+
+        return ! $this->isAciParentCompany($company);
+    }
+
+    /**
+     * @param  list<array{label:string,side:string,remark:string}>  $chartEntries
+     */
+    private function seedChartAccountSlots(array &$debits, array &$credits, array $chartEntries): void
+    {
+        foreach ($chartEntries as $entry) {
+            if ($this->isOptionalIntercompanyChartLabel($entry['label'])) {
                 continue;
             }
             if ($entry['side'] === 'debit') {
@@ -375,17 +599,18 @@ class PayrollAccountingEntryService
     /**
      * @param  array<string, array{amount:int,remarks?:array<string,bool>}>  $debits
      * @param  array<string, array{amount:int,remarks?:array<string,bool>}>  $credits
+     * @param  list<array{label:string,side:string,remark:string}>  $chartEntries
      * @return list<array{0:string,1:?float,2:?float,3:string}>
      */
-    private function buildAccountRowsFromChart(array $debits, array $credits): array
+    private function buildAccountRowsFromChart(array $debits, array $credits, array $chartEntries): array
     {
         $rows = [];
         $seenDueToFrom = [];
-        foreach ($this->payrollEntryAccountChart() as $entry) {
+        foreach ($chartEntries as $entry) {
             $label = $entry['label'];
             $meta = $entry['side'] === 'debit' ? ($debits[$label] ?? ['amount' => 0, 'remarks' => []]) : ($credits[$label] ?? ['amount' => 0, 'remarks' => []]);
             $amountCents = (int) ($meta['amount'] ?? 0);
-            if ($this->isDueToFromChartLabel($label)) {
+            if ($this->isOptionalIntercompanyChartLabel($label)) {
                 if ($amountCents === 0) {
                     continue;
                 }
@@ -402,7 +627,7 @@ class PayrollAccountingEntryService
         }
 
         foreach ($credits as $label => $meta) {
-            if (! $this->isDueToFromChartLabel((string) $label) || isset($seenDueToFrom[$label])) {
+            if (! $this->isOptionalIntercompanyChartLabel((string) $label) || isset($seenDueToFrom[$label])) {
                 continue;
             }
             $amountCents = (int) ($meta['amount'] ?? 0);
@@ -421,6 +646,15 @@ class PayrollAccountingEntryService
         return str_starts_with($label, 'DUE TO/FROM - ');
     }
 
+    private function isOptionalIntercompanyChartLabel(string $label): bool
+    {
+        if ($this->isDueToFromChartLabel($label)) {
+            return true;
+        }
+
+        return str_starts_with($label, 'DUE TO ') || str_starts_with($label, 'DUE FROM ');
+    }
+
     /**
      * @param  list<array{0:string,1:?float,2:?float,3:string}>  $accountRows
      */
@@ -431,9 +665,10 @@ class PayrollAccountingEntryService
         string $start,
         string $end,
         string $payDate,
+        string $sheetTitle = 'PAYROLL ENTRY',
     ): void {
         $sheet->mergeCells('A1:D1');
-        $sheet->setCellValue('A1', 'PAYROLL ENTRY');
+        $sheet->setCellValue('A1', $sheetTitle);
         $sheet->mergeCells('A2:D2');
         $sheet->setCellValue('A2', $companyName);
         $sheet->mergeCells('A3:D3');
@@ -476,6 +711,67 @@ class PayrollAccountingEntryService
     }
 
     /**
+     * @param  list<array<int|string|float>>  $detailRows
+     * @param  array{paid?:float,accrued?:float,basis?:float,employees?:int}  $totals
+     */
+    private static function writeThirteenthMonthDetailSheet(
+        \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet,
+        array $detailRows,
+        array $totals,
+        string $companyName,
+        string $start,
+        string $end,
+        string $payDate,
+    ): void {
+        $sheet->mergeCells('A1:I1');
+        $sheet->setCellValue('A1', '13TH MONTH PAY — THIS CUTOFF');
+        $sheet->mergeCells('A2:I2');
+        $sheet->setCellValue('A2', $companyName);
+        $sheet->mergeCells('A3:I3');
+        $sheet->setCellValue('A3', $start.' to '.$end.($payDate !== '' ? '  |  Pay date: '.$payDate : ''));
+
+        $headers = ['Employee ID', 'Employee Name', 'Type', 'Cutoff Start', 'Cutoff End', 'Basis', 'Accrued', 'Paid', 'Basis Method'];
+        foreach ($headers as $index => $header) {
+            $column = chr(ord('A') + $index);
+            $sheet->setCellValue($column.'4', $header);
+        }
+
+        $rowIndex = 5;
+        foreach ($detailRows as $detailRow) {
+            foreach ($detailRow as $index => $value) {
+                $column = chr(ord('A') + $index);
+                $sheet->setCellValue($column.$rowIndex, $value);
+            }
+            $rowIndex++;
+        }
+
+        $totalRow = $rowIndex;
+        $lastDataRow = max(5, $totalRow - 1);
+        $sheet->setCellValue('A'.$totalRow, 'TOTAL');
+        $sheet->setCellValue('F'.$totalRow, round((float) ($totals['basis'] ?? 0), 2));
+        $sheet->setCellValue('G'.$totalRow, round((float) ($totals['accrued'] ?? 0), 2));
+        $sheet->setCellValue('H'.$totalRow, round((float) ($totals['paid'] ?? 0), 2));
+
+        $sheet->getStyle('A1:I1')->getFont()->setBold(true)->setSize(15);
+        $sheet->getStyle('A2:I3')->getFont()->setBold(true);
+        $sheet->getStyle('A4:I4')->getFont()->setBold(true);
+        $sheet->getStyle('A'.$totalRow.':I'.$totalRow)->getFont()->setBold(true);
+        $sheet->getStyle('A4:I4')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFE8E8E8');
+        $sheet->getStyle('F5:H'.$totalRow)->getNumberFormat()->setFormatCode('#,##0.00;[Red](#,##0.00);-');
+        $sheet->getStyle('F5:H'.$totalRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+        $sheet->getColumnDimension('A')->setWidth(14);
+        $sheet->getColumnDimension('B')->setWidth(34);
+        $sheet->getColumnDimension('C')->setWidth(12);
+        $sheet->getColumnDimension('D')->setWidth(14);
+        $sheet->getColumnDimension('E')->setWidth(14);
+        $sheet->getColumnDimension('F')->setWidth(14);
+        $sheet->getColumnDimension('G')->setWidth(14);
+        $sheet->getColumnDimension('H')->setWidth(14);
+        $sheet->getColumnDimension('I')->setWidth(14);
+        $sheet->freezePane('A5');
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $rows
      * @return array{
      *   detail: list<array<int|string|float>>,
@@ -496,7 +792,7 @@ class PayrollAccountingEntryService
         $includePayout = (bool) $run->include_13th_month_pay || (bool) $run->include_thirteenth_month;
         $basisTypeLabel = $setting?->basis_type === ThirteenthMonthSetting::BASIS_GROSS ? 'Gross' : 'Basic';
 
-        $detail = [];
+        $sortedDetail = [];
         $paidTotal = 0.0;
         $accruedTotal = 0.0;
         $basisTotal = 0.0;
@@ -510,17 +806,28 @@ class PayrollAccountingEntryService
             $basisTotal += $figures['basis'];
             $accruedTotal += $figures['accrued'];
             $paidTotal += $figures['paid'];
-            $detail[] = [
-                $row['employee_id'] ?? '—',
-                $row['employee_name'] ?? 'Employee',
-                $start,
-                $end,
-                $figures['basis'],
-                $figures['accrued'],
-                $figures['paid'],
-                $figures['basis_type_label'] !== '' ? $figures['basis_type_label'] : $basisTypeLabel,
+            $employee = $payslip?->employee;
+            $sortKey = $employee instanceof User
+                ? $employee->employeeListingSortKey()
+                : mb_strtolower(trim((string) ($row['employee_name'] ?? '')));
+            $sortedDetail[] = [
+                'sort' => $sortKey,
+                'row' => [
+                    $row['employee_id'] ?? '—',
+                    $row['employee_name'] ?? 'Employee',
+                    $payslip && $this->payslipIsConsultantPayroll($payslip) ? 'Consultant' : 'Employee',
+                    $start,
+                    $end,
+                    $figures['basis'],
+                    $figures['accrued'],
+                    $figures['paid'],
+                    $figures['basis_type_label'] !== '' ? $figures['basis_type_label'] : $basisTypeLabel,
+                ],
             ];
         }
+
+        usort($sortedDetail, fn (array $a, array $b): int => strcmp((string) $a['sort'], (string) $b['sort']));
+        $detail = array_values(array_map(fn (array $entry): array => $entry['row'], $sortedDetail));
 
         return [
             'detail' => $detail,
@@ -553,9 +860,9 @@ class PayrollAccountingEntryService
         if ($includePayoutRun) {
             $basis = $paid > 0.0001
                 ? (float) ($meta['basis_total'] ?? 0)
-                : $this->cutoffBasisFromReportRow($row, $setting);
+                : $this->cutoffBasisFromReportRow($row, $setting, $payslip);
             if ($basis <= 0.0001 && $paid > 0.0001) {
-                $basis = $this->cutoffBasisFromReportRow($row, $setting);
+                $basis = $this->cutoffBasisFromReportRow($row, $setting, $payslip);
             }
 
             return [
@@ -570,7 +877,7 @@ class PayrollAccountingEntryService
             return ['basis' => 0.0, 'accrued' => 0.0, 'paid' => 0.0, 'basis_type_label' => ''];
         }
 
-        $basis = $this->cutoffBasisFromReportRow($row, $setting);
+        $basis = $this->cutoffBasisFromReportRow($row, $setting, $payslip);
         $accrued = $this->thirteenthMonthPay->amountFromBasisTotal($basis);
 
         return [
@@ -584,7 +891,7 @@ class PayrollAccountingEntryService
     /**
      * @param  array<string, mixed>  $row
      */
-    private function cutoffBasisFromReportRow(array $row, ?ThirteenthMonthSetting $setting): float
+    private function cutoffBasisFromReportRow(array $row, ?ThirteenthMonthSetting $setting, ?Payslip $payslip = null): float
     {
         if (! $setting) {
             return 0.0;
@@ -630,6 +937,99 @@ class PayrollAccountingEntryService
     /**
      * @return array{0:int,1:int}
      */
+    /**
+     * SBU supplemental vs adjustment refund split from frozen payslip lines.
+     *
+     * Supplemental offset: every non-basic refund plus basic-pay refund lines in {@see PayslipService::isPayrollAdjustmentRefundLine()}
+     * (including prior-cycle "Other" carried on this check). Adjustment debit: only non-basic refunds whose
+     * {@see RefundRequest::cutoff_start_date}/{@see RefundRequest::cutoff_end_date} match this run — never
+     * {@see RefundRequest::processed_batch_run_id} alone (LPG Nov'26: ₱2,490.54 prior-cycle Other must not inflate ADJUSTMENT).
+     *
+     * @return array{0:int,1:int} supplementalOffsetCents, current-run non-basic adjustmentCents
+     */
+    private function sbuRefundSplitCentsFromPayslip(Payslip $payslip, PayrollBatchRun $run, callable $cents): array
+    {
+        $payslipService = app(PayslipService::class);
+        $snapshot = $this->snapshotArray($payslip);
+        $summary = is_array($snapshot['summary'] ?? null) ? $snapshot['summary'] : [];
+        $lines = array_merge(
+            is_array($summary['payslip_earning_lines'] ?? null) ? $summary['payslip_earning_lines'] : [],
+            is_array($summary['daily_computation_earning_lines'] ?? null) ? $summary['daily_computation_earning_lines'] : [],
+        );
+
+        $supplementalOffsetCents = 0;
+        $adjustmentRefundCents = 0;
+        foreach ($lines as $line) {
+            if (! is_array($line) || ! $payslipService->isPayrollAdjustmentRefundLine($line)) {
+                continue;
+            }
+            $amountCents = $cents((float) ($line['amount'] ?? $line['resolved_amount'] ?? 0));
+            if ($amountCents === 0) {
+                continue;
+            }
+            $isBasicPayRefund = $this->isBasicPayConnectedRefundLine($payslipService, $line);
+            if ($isBasicPayRefund) {
+                $component = strtolower(trim((string) ($line['component_code'] ?? $line['key'] ?? '')));
+                if (str_contains($component, 'refund_basic_pay')) {
+                    $supplementalOffsetCents += $amountCents;
+                }
+
+                continue;
+            }
+            $supplementalOffsetCents += $amountCents;
+            if ($this->refundLineMatchesPayrollRun($line, $run)) {
+                $adjustmentRefundCents += $amountCents;
+            }
+        }
+
+        return [$supplementalOffsetCents, $adjustmentRefundCents];
+    }
+
+    /**
+     * @param  array<string, mixed>  $line
+     */
+    private function refundLineMatchesPayrollRun(array $line, PayrollBatchRun $run): bool
+    {
+        $runStart = $run->pay_period_start?->toDateString();
+        $runEnd = $run->pay_period_end?->toDateString();
+        if ($runStart === null || $runEnd === null) {
+            return false;
+        }
+
+        $metadata = is_array($line['metadata'] ?? null) ? $line['metadata'] : [];
+        $refundId = (int) ($metadata['refund_request_id'] ?? 0);
+        if ($refundId <= 0) {
+            return false;
+        }
+
+        $refund = RefundRequest::query()->find($refundId);
+        if (! $refund instanceof RefundRequest) {
+            return false;
+        }
+
+        // Selected payroll cycle on the refund request, not the batch that finally settled it.
+        return $refund->cutoff_start_date?->toDateString() === $runStart
+            && $refund->cutoff_end_date?->toDateString() === $runEnd;
+    }
+
+    /**
+     * @param  array<string, mixed>  $line
+     */
+    private function isBasicPayConnectedRefundLine(PayslipService $payslipService, array $line): bool
+    {
+        $reason = $payslipService->refundReasonFromLine($line);
+        if (RefundRequest::isBasicPayConnectedRefundReason($reason)) {
+            return true;
+        }
+
+        $source = strtolower(trim((string) ($line['source'] ?? $line['category'] ?? '')));
+        $component = strtolower(trim((string) ($line['component_code'] ?? $line['key'] ?? '')));
+
+        return in_array($source, ['basic_pay', 'paid_leave'], true)
+            || str_contains($component, 'refund_basic_pay')
+            || str_contains($component, 'refund_leave');
+    }
+
     private function allowanceSplitCents(Payslip $payslip, callable $cents): array
     {
         $snapshot = $this->snapshotArray($payslip);
@@ -810,7 +1210,7 @@ class PayrollAccountingEntryService
      * @param  array<string, array{amount:int,remarks?:array<string,bool>}>  $debits
      * @param  array<string, array{amount:int,remarks?:array<string,bool>}>  $credits
      */
-    private function reconcileDifference(array &$debits, array &$credits, int $netPayCents, int $grossCents): void
+    private function reconcileDifference(array &$debits, array &$credits, int $netPayCents, int $grossCents, bool $sbuOperating = false): void
     {
         $debitTotal = array_sum(array_column($debits, 'amount'));
         $creditTotal = array_sum(array_column($credits, 'amount'));
@@ -819,11 +1219,13 @@ class PayrollAccountingEntryService
             return;
         }
         if ($diff > 0) {
-            $credits['SALARIES & WAGES PAYABLE']['amount'] = ($credits['SALARIES & WAGES PAYABLE']['amount'] ?? 0) + $diff;
-            $credits['SALARIES & WAGES PAYABLE']['remarks']['Balance plug'] = true;
+            $plugCredit = $sbuOperating ? 'Payroll net pay payable' : 'SALARIES & WAGES PAYABLE';
+            $credits[$plugCredit]['amount'] = ($credits[$plugCredit]['amount'] ?? 0) + $diff;
+            $credits[$plugCredit]['remarks']['Balance plug'] = true;
         } else {
-            $debits['SALARIES AND WAGES']['amount'] = ($debits['SALARIES AND WAGES']['amount'] ?? 0) + abs($diff);
-            $debits['SALARIES AND WAGES']['remarks']['Balance plug'] = true;
+            $plugDebit = $sbuOperating ? 'EMPLOYEE Salaries and wages (NET PAY)' : 'SALARIES AND WAGES';
+            $debits[$plugDebit]['amount'] = ($debits[$plugDebit]['amount'] ?? 0) + abs($diff);
+            $debits[$plugDebit]['remarks']['Balance plug'] = true;
         }
         unset($grossCents, $netPayCents);
     }
@@ -832,18 +1234,22 @@ class PayrollAccountingEntryService
      * @param  list<Company>  $companies
      * @return array{0:string,1:string}
      */
-    private function classifyOtherDeduction(string $sourceLabel, Company $payingCompany, array $companies): array
+    private function classifyOtherDeduction(string $sourceLabel, Company $payingCompany, array $companies, bool $sbuOperating = false): array
     {
         $text = strtoupper((string) preg_replace('/[^A-Z0-9]+/i', ' ', $sourceLabel));
 
+        if (preg_match('/EYE\s*GLASS|IDEAL\s*VISION|OPTICAL/', $text) || (str_contains($text, 'IDEAL') && str_contains($text, 'VISION'))) {
+            return ['EYEGLASS DEDUCTIONS', ''];
+        }
+        $sbuReceivableCredit = 'ACCOUNTS RECEIVABLES ';
+        if (preg_match('/\bSSS\b.*\bCALAMITY\b|\bCALAMITY\b.*\bSSS\b/', $text)) {
+            return $sbuOperating ? [$sbuReceivableCredit, ''] : ['SSS LOAN PAYABLE', 'Employee SSS Loan'];
+        }
         if (preg_match('/\bSSS\b.*\bLOAN\b|\bLOAN\b.*\bSSS\b/', $text)) {
-            return ['SSS LOAN PAYABLE', 'Employee SSS Loan'];
+            return $sbuOperating ? [$sbuReceivableCredit, ''] : ['SSS LOAN PAYABLE', 'Employee SSS Loan'];
         }
         if (preg_match('/\b(HDMF|PAG[\s-]?IBIG|HDMF)\b.*\bLOAN\b|\bLOAN\b.*\b(HDMF|PAG[\s-]?IBIG)\b/', $text)) {
-            return ['HDMF LOAN PAYABLE', 'Employee Pag-ibig/HDMF Loan'];
-        }
-        if (str_contains($text, 'IDEAL') && str_contains($text, 'VISION')) {
-            return ['IDEAL VISION PAYABLE', 'Employee Payable to Ideal Vision'];
+            return $sbuOperating ? [$sbuReceivableCredit, ''] : ['HDMF LOAN PAYABLE', 'Employee Pag-ibig/HDMF Loan'];
         }
         if (str_contains($text, 'CASH BOND')) {
             return ['CASH BOND', ''];
@@ -852,7 +1258,31 @@ class PayrollAccountingEntryService
             return ['ADVANCES TO EMPLOYEES', ''];
         }
         if (str_contains($text, 'RECEIVABLE')) {
-            return ['ACCOUNTS RECEIVABLE', ''];
+            return [$sbuOperating ? 'ACCOUNTS RECEIVABLES ' : 'ACCOUNTS RECEIVABLE', ''];
+        }
+
+        if ($sbuOperating) {
+            if ($this->isSbuInternalReceivableDeduction($payingCompany, $text)) {
+                return ['ACCOUNTS RECEIVABLES ', ''];
+            }
+            if (preg_match('/\bLENDING\b|AMALGAMATED LENDING/', $text)) {
+                return ['DUE TO ALI', ''];
+            }
+            if (preg_match('/\bFAMES\b/', $text)) {
+                return ['DUE TO FAMES', ''];
+            }
+            if (preg_match('/\bINDUSTRIES\b/', $text)) {
+                return ['DUE TO INDUSTRIES', ''];
+            }
+            if (preg_match('/\bAWIC\b/', $text)) {
+                return ['DUE TO AWIC', ''];
+            }
+            if (preg_match('/\bAPMC\b/', $text)) {
+                return ['DUE TO APMC', ''];
+            }
+            if (preg_match('/\bACI\b/', $text) && ! preg_match('/\bAWIC\b/', $text)) {
+                return ['DUE TO ACI', ''];
+            }
         }
 
         foreach ($companies as $candidate) {
@@ -860,12 +1290,154 @@ class PayrollAccountingEntryService
                 continue;
             }
             $token = strtoupper($this->companyAccountingShortName($candidate));
-            if ($token !== '' && str_contains($text, str_replace(' - ', ' ', $token))) {
-                return [$this->dueToFromLabel($candidate), 'Company Receivable from '.$this->companyAccountingShortName($candidate)];
+            $tokenFlat = str_replace([' - ', '-'], ' ', $token);
+            $sbuDue = $sbuOperating ? strtoupper($this->dueToSbuCreditLabel($candidate)) : '';
+            if ($sbuDue !== '' && str_contains($text, str_replace('DUE TO ', '', $sbuDue))) {
+                return [$this->dueToSbuCreditLabel($candidate), ''];
+            }
+            if ($token !== '' && (str_contains($text, $tokenFlat) || str_contains($text, str_replace('MCHISI ', '', $tokenFlat)))) {
+                $label = $sbuOperating
+                    ? $this->dueToSbuCreditLabel($candidate)
+                    : $this->dueToFromLabel($candidate);
+                $remark = $sbuOperating ? '' : 'Company Receivable from '.$this->companyAccountingShortName($candidate);
+
+                return [$label, $remark];
             }
         }
 
-        return ['SALARY DEDUCTION', 'Employee SD within assigned company'];
+        if ($sbuOperating
+            && preg_match('/\bLOAN\b/', $text)
+            && ! preg_match('/\bLENDING\b/', $text)) {
+            return [$sbuReceivableCredit, ''];
+        }
+
+        return $sbuOperating
+            ? ['ADJUSTMENT (DEDUCTION)', '']
+            : ['SALARY DEDUCTION', 'Employee SD within assigned company'];
+    }
+
+    public function dueToSbuCreditLabel(Company $company): string
+    {
+        $short = $this->companyAccountingShortName($company);
+        if ($short === 'INDUSTRIES') {
+            return 'DUE TO INDUSTRIES';
+        }
+        if (str_starts_with($short, 'MCHISI - ')) {
+            return 'DUE TO '.substr($short, 9);
+        }
+
+        return 'DUE TO '.$short;
+    }
+
+    /**
+     * @param  callable(array<string, array{amount:int,remarks?:array<string,bool>}>, string, int, string): void  $add
+     * @param  Collection<int, Payslip>  $payslips
+     * @param  Collection<int, Company>  $companyById
+     */
+    private function applySbuIntercompanySettlementCredits(
+        array &$credits,
+        callable $add,
+        Collection $payslips,
+        Collection $rowsByEmployeeCode,
+        Company $payingCompany,
+        Collection $companyById,
+        callable $cents,
+    ): void {
+        foreach ($payslips as $payslip) {
+            $employee = $payslip->employee;
+            if (! $employee instanceof User) {
+                continue;
+            }
+            $homeCompanyId = (int) ($employee->company_id ?? 0);
+            if ($homeCompanyId <= 0 || $homeCompanyId === (int) $payingCompany->id) {
+                continue;
+            }
+            $home = $companyById->get($homeCompanyId);
+            if (! $home instanceof Company) {
+                continue;
+            }
+            $code = trim((string) ($employee->employee_code ?? ''));
+            $row = $code !== '' ? $rowsByEmployeeCode->get($code) : null;
+            $net = is_array($row) ? (float) ($row['net_pay'] ?? 0) : (float) ($payslip->net_pay ?? 0);
+            if ($net <= 0.0001) {
+                continue;
+            }
+            $add($credits, $this->dueToSbuCreditLabel($home), $cents($net), '');
+        }
+    }
+
+    /**
+     * @param  callable(array<string, array{amount:int,remarks?:array<string,bool>}>, string, int, string): void  $add
+     * @param  Collection<int, Payslip>  $payslips
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function applySbuBankSettlementCredits(
+        array &$credits,
+        callable $add,
+        Collection $payslips,
+        array $rows,
+        Company $payingCompany,
+        callable $cents,
+    ): void {
+        $homeNetPayCents = 0;
+        foreach ($payslips as $payslip) {
+            $employee = $payslip->employee;
+            $homeCompanyId = (int) ($employee?->company_id ?? 0);
+            if ($homeCompanyId > 0 && $homeCompanyId !== (int) $payingCompany->id) {
+                continue;
+            }
+            $code = trim((string) ($employee?->employee_code ?? ''));
+            $row = collect($rows)->first(fn (array $candidate): bool => trim((string) ($candidate['employee_id'] ?? '')) === $code);
+            $net = is_array($row) ? (float) ($row['net_pay'] ?? 0) : (float) ($payslip->net_pay ?? 0);
+            $homeNetPayCents += $cents($net);
+        }
+
+        if ($homeNetPayCents > 0) {
+            $add($credits, 'Payroll net pay payable', $homeNetPayCents, '');
+        }
+    }
+
+    private function isSbuInternalReceivableDeduction(Company $payingCompany, string $text): bool
+    {
+        if (! preg_match('/\b(CHARGE|CHARGES|SALARY\s+LOAN|RECEIVABLE)\b|LPG\s+CHARGE/', $text)) {
+            return false;
+        }
+
+        // ponytail: legacy SBU export posts unlabeled salary-loan payroll deductions to AR (e.g. LPG EMP-1695).
+        if (preg_match('/\bSALARY\s+LOAN\b/', $text)) {
+            return true;
+        }
+
+        foreach ($this->sbuInternalReceivableMatchTokens($payingCompany) as $token) {
+            if (str_contains($text, $token)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function sbuInternalReceivableMatchTokens(Company $company): array
+    {
+        $short = strtoupper($this->companyAccountingShortName($company));
+        $tokens = [];
+        if (str_starts_with($short, 'MCHISI - ')) {
+            $tokens[] = strtoupper(trim(substr($short, 9)));
+        }
+        foreach (preg_split('/\s+/', str_replace([' - ', '-'], ' ', $short)) ?: [] as $part) {
+            $part = trim($part);
+            if (strlen($part) >= 3) {
+                $tokens[] = $part;
+            }
+        }
+        if (str_contains($short, 'EAZZY')) {
+            $tokens[] = 'EAZZY';
+        }
+
+        return array_values(array_unique(array_filter($tokens)));
     }
 
     public function companyAccountingShortName(Company $company): string
@@ -905,6 +1477,94 @@ class PayrollAccountingEntryService
         return strtolower(trim((string) ($run->payroll_module ?? ''))) === PayrollBatchRun::MODULE_CONSULTANT;
     }
 
+    private function payslipIsConsultantPayroll(Payslip $payslip): bool
+    {
+        return strtolower(trim((string) ($payslip->payroll_module ?? ''))) === Payslip::MODULE_CONSULTANT;
+    }
+
+    /**
+     * Finalized consultant payroll for the same cutoff, allocated by employee home company (SBU or ACI).
+     *
+     * @return array{payslips:Collection<int, Payslip>, payload:array<string, mixed>}|null
+     */
+    private function finalizedConsultantOverlayForCompany(PayrollBatchRun $run, Company $company, User $actor): ?array
+    {
+        if ($this->isConsultantPayrollRun($run)) {
+            return null;
+        }
+
+        $consultantRun = $this->matchingFinalizedConsultantRun($run);
+        if (! $consultantRun instanceof PayrollBatchRun) {
+            return null;
+        }
+
+        $consultantPayslips = $this->finalizedPayslipsForRun($consultantRun)
+            ->filter(fn (Payslip $payslip): bool => (int) ($payslip->employee?->company_id ?? 0) === (int) $company->id)
+            ->values();
+        if ($consultantPayslips->isEmpty()) {
+            return null;
+        }
+
+        $consultantPayslips->load(['employee.company:id,name']);
+
+        return [
+            'payslips' => $consultantPayslips,
+            'payload' => $this->payrollReportService->buildReportPayloadForPayslips(
+                $consultantRun,
+                $company,
+                $actor,
+                $consultantPayslips,
+            ),
+        ];
+    }
+
+    private function matchingFinalizedConsultantRun(PayrollBatchRun $run): ?PayrollBatchRun
+    {
+        $start = $run->pay_period_start?->toDateString();
+        $end = $run->pay_period_end?->toDateString();
+        if ($start === null || $end === null) {
+            return null;
+        }
+
+        return PayrollBatchRun::query()
+            ->where('payroll_module', PayrollBatchRun::MODULE_CONSULTANT)
+            ->where('status', PayrollBatchRun::STATUS_FINALIZED)
+            ->whereDate('pay_period_start', $start)
+            ->whereDate('pay_period_end', $end)
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    /**
+     * @param  array<string, mixed>  $base
+     * @param  array<string, mixed>  $overlay
+     * @return array<string, mixed>
+     */
+    private function mergeReportPayloads(array $base, array $overlay): array
+    {
+        $merged = $base;
+        $mergedRows = array_merge($base['rows'] ?? [], $overlay['rows'] ?? []);
+        usort($mergedRows, fn (array $a, array $b): int => strcmp((string) ($a['employee_sort_key'] ?? ''), (string) ($b['employee_sort_key'] ?? '')));
+        $merged['rows'] = array_values(array_map(function (array $row, int $index): array {
+            $row['row_number'] = $index + 1;
+
+            return $row;
+        }, $mergedRows, array_keys($mergedRows)));
+
+        $numericKeys = array_unique(array_merge(
+            array_keys($base['totals'] ?? []),
+            array_keys($overlay['totals'] ?? []),
+        ));
+        foreach ($numericKeys as $key) {
+            if (! is_string($key)) {
+                continue;
+            }
+            $merged['totals'][$key] = round((float) ($base['totals'][$key] ?? 0) + (float) ($overlay['totals'][$key] ?? 0), 2);
+        }
+
+        return $merged;
+    }
+
     private function aciParentCompany(): Company
     {
         $candidate = Company::query()
@@ -926,7 +1586,7 @@ class PayrollAccountingEntryService
     {
         $query = Payslip::query()
             ->with([
-                'employee:id,name,first_name,middle_name,last_name,suffix,employee_code,company_id',
+                'employee:id,name,first_name,middle_name,last_name,suffix,employee_code,company_id,employment_status',
                 'employee.company:id,name',
                 'company:id,name',
             ])
@@ -953,7 +1613,7 @@ class PayrollAccountingEntryService
     {
         $query = Payslip::query()
             ->with([
-                'employee:id,name,first_name,middle_name,last_name,suffix,employee_code,company_id',
+                'employee:id,name,first_name,middle_name,last_name,suffix,employee_code,company_id,employment_status',
                 'employee.company:id,name',
                 'company:id,name',
             ])

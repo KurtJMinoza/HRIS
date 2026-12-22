@@ -1049,11 +1049,18 @@ function CreateRefundDialog({ open, onOpenChange, onCreated, perms, editId = nul
                     ) : null}
 
                     <div className="space-y-2 sm:space-y-3">
-                      <Label htmlFor="refund-notes" className={refundModalLabelClass}>Reason notes</Label>
+                      <Label htmlFor="refund-notes" className={refundModalLabelClass}>
+                        Reason notes
+                        {form.reason === 'other' || form.reason === 'other_non_basic_payroll_refund' ? (
+                          <span className="text-muted-foreground font-normal"> — shown on payslip &amp; payroll report</span>
+                        ) : null}
+                      </Label>
                       <Textarea
                         id="refund-notes"
                         rows={3}
-                        placeholder="e.g. Employee forgot to clock out; approved OT was not included in payroll."
+                        placeholder={form.reason === 'other' || form.reason === 'other_non_basic_payroll_refund'
+                          ? 'e.g. Pag-IBIG refund Oct 30 — this text replaces generic “Other” on the payslip.'
+                          : 'e.g. Employee forgot to clock out; approved OT was not included in payroll.'}
                         value={form.reason_notes}
                         onChange={(e) => setForm((f) => ({ ...f, reason_notes: e.target.value }))}
                         className="min-h-24 resize-none rounded-xl border-border/80 bg-background px-3 py-3 text-base shadow-sm placeholder:text-muted-foreground focus-visible:border-brand focus-visible:ring-brand/25 sm:min-h-28 sm:px-4 dark:border-white/12 dark:bg-background/40"

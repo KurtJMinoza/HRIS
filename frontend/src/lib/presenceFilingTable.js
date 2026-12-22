@@ -1,5 +1,7 @@
 /** Shared helpers for presence filing / correction request tables (admin + employee). */
 
+import { formatHHmmTo12h, toHhMm } from '@/lib/timeFormat'
+
 export const ISSUE_LABELS = {
   missing_in: 'Missing Clock In',
   missing_out: 'Missing Clock Out',
@@ -85,8 +87,13 @@ export function reviewStatusBadgeClass(key) {
 
 export function formatTimeOnly(iso) {
   if (!iso) return '—'
+  const raw = String(iso).trim()
+  if (/^\d{1,2}:\d{2}/.test(raw)) {
+    return formatHHmmTo12h(toHhMm(raw)) || '—'
+  }
   try {
-    return new Date(iso).toLocaleTimeString('en-PH', {
+    // en-US + hour12: true so Windows PCs with 24h locale still show AM/PM consistently.
+    return new Date(iso).toLocaleTimeString('en-US', {
       hour: 'numeric',
       minute: '2-digit',
       hour12: true,

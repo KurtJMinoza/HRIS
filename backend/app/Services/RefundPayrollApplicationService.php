@@ -142,7 +142,7 @@ class RefundPayrollApplicationService
 
     private function payslipLabelForReason(RefundRequest $refund): string
     {
-        $label = trim((string) $refund->reasonLabel());
+        $label = trim((string) $refund->payslipReasonDisplayLabel());
 
         return $label !== '' ? $label : 'Payroll Adjustment';
     }

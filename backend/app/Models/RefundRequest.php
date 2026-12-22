@@ -404,6 +404,26 @@ class RefundRequest extends Model
         return ucwords(str_replace('_', ' ', (string) $this->reason));
     }
 
+    /** Label printed on payslips / payroll reports (may use reason notes for generic "Other"). */
+    public function payslipReasonDisplayLabel(): string
+    {
+        if ($this->reason === self::REASON_CUSTOM_NON_BASIC_PAYROLL_REFUND) {
+            return $this->reasonLabel();
+        }
+
+        if (in_array($this->reason, [self::REASON_OTHER, self::REASON_OTHER_NON_BASIC_PAYROLL_REFUND], true)) {
+            $notes = trim((string) $this->reason_notes);
+            if ($notes !== '') {
+                // ponytail: first line only; matches create-form intent and keeps report columns narrow
+                $firstLine = trim((string) preg_split('/\R/', $notes)[0]);
+
+                return mb_substr($firstLine, 0, 100);
+            }
+        }
+
+        return $this->reasonLabel();
+    }
+
     public function directionLabel(): string
     {
         return match ($this->direction) {

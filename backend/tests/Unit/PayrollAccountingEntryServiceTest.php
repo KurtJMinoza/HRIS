@@ -53,7 +53,10 @@ class PayrollAccountingEntryServiceTest extends TestCase
         $buildMethod = $reflection->getMethod('buildAccountRowsFromChart');
         $buildMethod->setAccessible(true);
 
-        $rows = $buildMethod->invoke($service, [], []);
+        $aci = new Company(['name' => 'Amalgated Capital Inc.']);
+        $run = new PayrollBatchRun(['payroll_module' => null]);
+        $chart = $chartMethod->invoke($service, $aci, $run);
+        $rows = $buildMethod->invoke($service, [], [], $chart);
 
         $this->assertSame(0.0, $rows[0][1]);
         $this->assertNotContains('DUE TO/FROM - ACI', array_column($rows, 0));
@@ -72,6 +75,128 @@ class PayrollAccountingEntryServiceTest extends TestCase
         $this->expectExceptionMessage('Consultant payroll uses the Consultant accounting entry export');
 
         $service->excelForRunCompany($run, $company, new \App\Models\User);
+    }
+
+    public function test_sbu_own_charge_deductions_credit_accounts_receivables(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $classify = (new ReflectionClass($service))->getMethod('classifyOtherDeduction');
+        $classify->setAccessible(true);
+
+        $companies = collect([
+            ['id' => 1, 'name' => 'Eazzy Gas Corp.'],
+            ['id' => 2, 'name' => 'MCHISI AWIC'],
+            ['id' => 3, 'name' => 'MCHISI LPG'],
+            ['id' => 4, 'name' => 'FAMES'],
+            ['id' => 5, 'name' => 'Industries Co.'],
+        ])->map(function (array $row): Company {
+            $company = new Company(['name' => $row['name']]);
+            $company->id = $row['id'];
+
+            return $company;
+        })->all();
+
+        $byId = collect($companies)->keyBy('id');
+
+        $cases = [
+            [1, 'EAZZYGAS CHARGES', 'ACCOUNTS RECEIVABLES '],
+            [1, 'SALARY LOAN DEDUCTIONS', 'ACCOUNTS RECEIVABLES '],
+            [2, 'AWIC CHARGE', 'ACCOUNTS RECEIVABLES '],
+            [2, 'SSS LOAN DEDUCTION', 'ACCOUNTS RECEIVABLES '],
+            [3, 'LPG CHARGES', 'ACCOUNTS RECEIVABLES '],
+            [3, 'LPG CHARGE INTEREST PAY', 'ACCOUNTS RECEIVABLES '],
+            [4, 'PAG IBIG LOAN PAYMENT', 'ACCOUNTS RECEIVABLES '],
+            [5, 'INDUSTRIES CHARGES', 'ACCOUNTS RECEIVABLES '],
+            [4, 'FAMES EVERY 15 AND 30', 'DUE TO FAMES'],
+            [2, 'FAMES SHARED DEDUCTION', 'DUE TO FAMES'],
+            [5, 'INDUSTRIES DEDUCTION LOAN', 'DUE TO INDUSTRIES'],
+        ];
+
+        foreach ($cases as [$companyId, $label, $expectedAccount]) {
+            $paying = $byId->get($companyId);
+            [$account] = $classify->invoke($service, $label, $paying, $companies, true);
+            $this->assertSame($expectedAccount, $account, $label.' on '.$paying->name);
+        }
+    }
+
+    public function test_sbu_bank_settlement_puts_home_net_on_payroll_payable_not_hold(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $method = (new ReflectionClass($service))->getMethod('applySbuBankSettlementCredits');
+        $method->setAccessible(true);
+
+        $company = new Company(['name' => 'MCHISI FAMES']);
+        $company->id = 9;
+        $employee = new \App\Models\User(['employee_code' => 'EMP-1', 'company_id' => 9]);
+        $employee->id = 100;
+        $payslip = new Payslip([
+            'user_id' => 100,
+            'net_pay' => 1234.56,
+            'payroll_module' => 'standard',
+        ]);
+        $payslip->setRelation('employee', $employee);
+
+        $credits = [];
+        $add = static function (array &$target, string $label, int $amountCents, string $remark = '') use (&$add): void {
+            if ($amountCents === 0) {
+                return;
+            }
+            $target[$label]['amount'] = ($target[$label]['amount'] ?? 0) + $amountCents;
+            if ($remark !== '') {
+                $target[$label]['remarks'][$remark] = true;
+            }
+        };
+        $cents = static fn (mixed $amount): int => (int) round((float) $amount * 100, 0, PHP_ROUND_HALF_UP);
+
+        $method->invokeArgs($service, [
+            &$credits,
+            $add,
+            collect([$payslip]),
+            [['employee_id' => 'EMP-1', 'net_pay' => 1234.56]],
+            $company,
+            $cents,
+        ]);
+
+        $this->assertSame(123456, $credits['Payroll net pay payable']['amount'] ?? 0);
+        $this->assertArrayNotHasKey('SALARIES PAYABLE HOLD (UNDER CLEARANCE)', $credits);
+    }
+
+    public function test_sbu_consultant_net_pay_line_uses_full_take_home_not_basic_split(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $reflection = new ReflectionClass($service);
+        $isConsultant = $reflection->getMethod('payslipIsConsultantPayroll');
+        $isConsultant->setAccessible(true);
+
+        $company = new Company(['name' => 'MCHISI AWIC']);
+        $company->id = 7;
+        $employee = new \App\Models\User(['employee_code' => 'EMP-1852', 'company_id' => 7]);
+        $payslip = new Payslip([
+            'user_id' => 1,
+            'net_pay' => 4322.12,
+            'payroll_module' => Payslip::MODULE_CONSULTANT,
+        ]);
+        $payslip->setRelation('employee', $employee);
+        $this->assertTrue($isConsultant->invoke($service, $payslip));
+
+        $basis = $reflection->getMethod('cutoffBasisFromReportRow');
+        $basis->setAccessible(true);
+        $setting = new ThirteenthMonthSetting(['basis_type' => ThirteenthMonthSetting::BASIS_BASIC]);
+        $row = ['regular_basic_pay' => 3937.5, 'gross_earnings' => 4322.12];
+        $this->assertSame(3937.5, $basis->invoke($service, $row, $setting, $payslip));
+    }
+
+    public function test_sbu_chart_lists_consultant_net_pay_row(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $chartMethod = (new ReflectionClass($service))->getMethod('payrollEntryAccountChart');
+        $chartMethod->setAccessible(true);
+
+        $apmc = new Company(['name' => 'APMC']);
+        $run = new PayrollBatchRun(['payroll_module' => null]);
+        $labels = array_column($chartMethod->invoke($service, $apmc, $run), 'label');
+
+        $this->assertContains('CONSULTANT SALARIES AND WAGES (NET PAY)', $labels);
     }
 
     public function test_cutoff_accrual_uses_basic_pay_and_lists_every_row(): void
@@ -96,5 +221,33 @@ class PayrollAccountingEntryServiceTest extends TestCase
         $this->assertSame(12000.0, $result['basis']);
         $this->assertEqualsWithDelta(1000.0, $result['accrued'], 0.02);
         $this->assertSame(0.0, $result['paid']);
+    }
+
+    public function test_sbu_generic_salary_loan_deduction_credits_accounts_receivables(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $lpg = new Company(['name' => 'MCHISI LPG']);
+        $method = (new ReflectionClass($service))->getMethod('classifyOtherDeduction');
+        $method->setAccessible(true);
+
+        [$label] = $method->invoke($service, 'SALARY LOAN DEDUCTIONS', $lpg, [$lpg], true);
+
+        $this->assertSame('ACCOUNTS RECEIVABLES ', $label);
+    }
+
+    public function test_other_underpayment_on_refund_basic_pay_line_counts_as_basic_connected(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $payslipService = app(\App\Services\PayslipService::class);
+        $method = (new ReflectionClass($service))->getMethod('isBasicPayConnectedRefundLine');
+        $method->setAccessible(true);
+
+        $line = [
+            'key' => 'refund_basic_pay',
+            'metadata' => ['reason' => 'other'],
+            'amount' => 200,
+        ];
+
+        $this->assertTrue($method->invoke($service, $payslipService, $line));
     }
 }
