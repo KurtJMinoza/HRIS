@@ -29,6 +29,8 @@ class PayrollAccountingEntryService
 
     private const SBU_PHILHEALTH_EMPLOYER_SHARE_CREDIT_LABEL = 'PhilHealth employer share';
 
+    private const SBU_CONSULTANT_GROSS_PAY_LINE_LABEL = 'CONSULTANT SALARIES AND WAGES (GROSS PAY)';
+
     public function __construct(
         private readonly PayrollReportService $payrollReportService,
         private readonly ThirteenthMonthPayComputationService $thirteenthMonthPay,
@@ -290,12 +292,10 @@ class PayrollAccountingEntryService
                 }
             }
             $sbuSupplementalCents = max(0, $homeSupplementalCents - $homeRefundCents);
-            $consultantSupplementalNetCents = max(0, $consultantHomeSupplementalCents - $consultantHomeRefundCents);
             $sbuRefundCents = $homeAdjustmentRefundCents + $consultantHomeAdjustmentRefundCents;
 
             $employeeNetCents = 0;
-            $consultantFixedTakeHomeCents = 0;
-            $consultantAttendanceTakeHomeCents = 0;
+            $consultantGrossPayLineCents = 0;
             foreach ($payslips as $payslip) {
                 if ((int) ($payslip->employee?->company_id ?? 0) !== (int) $company->id) {
                     continue;
@@ -303,16 +303,12 @@ class PayrollAccountingEntryService
                 $code = trim((string) ($payslip->employee?->employee_code ?? ''));
                 $row = $code !== '' ? $rowsByEmployeeCode->get($code) : null;
                 $rowArray = is_array($row) ? $row : null;
-                $netC = $this->takeHomeNetPayCents($payslip, $rowArray, $cents);
                 if ($this->payslipIsConsultantPayroll($payslip)) {
-                    if ($this->consultantUsesAttendanceDrivenNetSplit($payslip)) {
-                        $consultantAttendanceTakeHomeCents += $netC;
-                    } else {
-                        $consultantFixedTakeHomeCents += $netC;
-                    }
-                } else {
-                    $employeeNetCents += $netC;
+                    $consultantGrossPayLineCents += $this->reportGrossPayCents($payslip, $rowArray, $cents);
+
+                    continue;
                 }
+                $employeeNetCents += $this->takeHomeNetPayCents($payslip, $rowArray, $cents);
             }
             // ponytail: net payslip already includes supplemental/allowance; break them out on separate DR lines.
             $employeeNetPayLineCents = max(
@@ -321,19 +317,9 @@ class PayrollAccountingEntryService
                 - max(0, $homeSupplementalCents - $homeRefundCents)
                 - $homeAllowanceCents,
             );
-            // Fixed consultants: full take-home on CONSULTANT NET PAY. Attendance-driven: split OT/holiday to SUPPLEMENTAL like employees.
-            $consultantNetPayLineCents = max(
-                0,
-                $consultantFixedTakeHomeCents
-                + max(
-                    0,
-                    $consultantAttendanceTakeHomeCents - $consultantSupplementalNetCents - $consultantHomeAllowanceCents,
-                ),
-            );
-            $sbuSupplementalCents += $consultantSupplementalNetCents;
-            $allowanceLineCents = $homeAllowanceCents + $consultantHomeAllowanceCents;
+            $allowanceLineCents = $homeAllowanceCents;
             $add($debits, 'EMPLOYEE Salaries and wages (NET PAY)', $employeeNetPayLineCents, '');
-            $add($debits, 'CONSULTANT SALARIES AND WAGES (NET PAY)', $consultantNetPayLineCents, '');
+            $add($debits, self::SBU_CONSULTANT_GROSS_PAY_LINE_LABEL, $consultantGrossPayLineCents, '');
             $add($debits, 'SUPLEMENTAL INCOME (OT,RD,ND,HP)', $sbuSupplementalCents, '');
             $add($debits, 'ALLOWANCES', $allowanceLineCents, '');
             $add($debits, '13 MONTH PAY', $thirteenthMonthPayDebitCents, '');
@@ -559,7 +545,7 @@ class PayrollAccountingEntryService
     {
         $rows = [
             ['label' => 'EMPLOYEE Salaries and wages (NET PAY)', 'side' => 'debit', 'remark' => ''],
-            ['label' => 'CONSULTANT SALARIES AND WAGES (NET PAY)', 'side' => 'debit', 'remark' => ''],
+            ['label' => self::SBU_CONSULTANT_GROSS_PAY_LINE_LABEL, 'side' => 'debit', 'remark' => ''],
             ['label' => 'SUPLEMENTAL INCOME (OT,RD,ND,HP)', 'side' => 'debit', 'remark' => ''],
             ['label' => 'ALLOWANCES', 'side' => 'debit', 'remark' => ''],
             ['label' => '13 MONTH PAY', 'side' => 'debit', 'remark' => ''],
@@ -1435,6 +1421,22 @@ class PayrollAccountingEntryService
         }
 
         return $cents($payslip->net_pay ?? 0);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $row
+     */
+    private function reportGrossPayCents(Payslip $payslip, ?array $row, callable $cents): int
+    {
+        if (in_array((string) $payslip->status, Payslip::lockingStatuses(), true)) {
+            return $cents($payslip->gross_pay ?? 0);
+        }
+
+        if ($row !== null && array_key_exists('gross_earnings', $row)) {
+            return $cents($row['gross_earnings']);
+        }
+
+        return $cents($payslip->gross_pay ?? 0);
     }
 
     private function consultantUsesAttendanceDrivenNetSplit(Payslip $payslip): bool

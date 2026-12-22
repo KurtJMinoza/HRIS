@@ -209,9 +209,28 @@ class PayrollAccountingEntryServiceTest extends TestCase
         $run = new PayrollBatchRun(['payroll_module' => null]);
         $labels = array_column($chartMethod->invoke($service, $apmc, $run), 'label');
 
-        $this->assertContains('CONSULTANT SALARIES AND WAGES (NET PAY)', $labels);
+        $this->assertContains('CONSULTANT SALARIES AND WAGES (GROSS PAY)', $labels);
         $this->assertContains('SSS employer\'s share', $labels);
         $this->assertNotContains('SSS employee and employer\'s share', $labels);
+        $this->assertNotContains('CONSULTANT SALARIES AND WAGES (NET PAY)', $labels);
+    }
+
+    public function test_sbu_consultant_gross_line_uses_frozen_payslip_gross(): void
+    {
+        $service = app(PayrollAccountingEntryService::class);
+        $grossMethod = (new ReflectionClass($service))->getMethod('reportGrossPayCents');
+        $grossMethod->setAccessible(true);
+        $cents = static fn (mixed $amount): int => (int) round((float) $amount * 100, 0, PHP_ROUND_HALF_UP);
+
+        $payslip = new Payslip([
+            'status' => Payslip::STATUS_FINALIZED,
+            'gross_pay' => 14999.96,
+            'net_pay' => 10916.63,
+            'payroll_module' => Payslip::MODULE_CONSULTANT,
+        ]);
+        $row = ['gross_earnings' => 9999.99, 'net_pay' => 9999.99];
+
+        $this->assertSame(1499996, $grossMethod->invoke($service, $payslip, $row, $cents));
     }
 
     public function test_aci_company_payroll_export_uses_sbu_operating_chart(): void
@@ -228,7 +247,7 @@ class PayrollAccountingEntryServiceTest extends TestCase
 
         $this->assertTrue($usesSbu->invoke($service, $aci, $run));
         $labels = array_column($chartMethod->invoke($service, $aci, $run), 'label');
-        $this->assertContains('CONSULTANT SALARIES AND WAGES (NET PAY)', $labels);
+        $this->assertContains('CONSULTANT SALARIES AND WAGES (GROSS PAY)', $labels);
         $this->assertContains('EMPLOYEE Salaries and wages (NET PAY)', $labels);
         $this->assertContains('Payroll net pay payable', $labels);
         $this->assertNotContains('SALARIES AND WAGES', $labels);
