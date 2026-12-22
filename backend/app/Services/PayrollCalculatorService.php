@@ -37,7 +37,7 @@ class PayrollCalculatorService
      * From January 2025, the regular SS rate is 15% of Monthly Salary Credit (MSC):
      * - Employee share: 5% of MSC
      * - Employer share (regular SS): 10% of MSC
-     * - Employees’ Compensation (EC): employer-only — ₱30 flat per SSS Circular No. 2024-006
+     * - Employees’ Compensation (EC): employer-only — ₱10 when MSC below ₱15,000, ₱30 when MSC is ₱15,000+ (Circular 2024-006)
      * - Maximum MSC is ₱35,000 for the contribution schedule.
      *
      * Amounts must be derived from the official MSC bracket for the employee’s monthly basic salary,
@@ -1136,10 +1136,16 @@ class PayrollCalculatorService
      * Resolve SSS EE, ER (regular SS), and EC from the matched bracket row.
      *
      * Priority: peso columns on `sss_brackets` / statutory JSON (`ee_share`, `employee_ss`, `er_share`, `employer_ss`, `ec_amount`, `employer_ec`).
-     * If a column is missing, that component is derived from MSC using the 2025 schedule (5% EE, 10% ER, EC ₱30 flat) — never from raw basic salary.
+     * If a column is missing, that component is derived from MSC using the 2025 schedule (5% EE, 10% ER, tiered EC) — never from raw basic salary.
      *
      * @return array{employee: float, employer: float, ec: float, amounts_source: string, msc_bracket_range: string}
      */
+    /** SSS Circular 2024-006: EC ₱10 below MSC ₱15,000 (comp. below ₱14,750 band), ₱30 from ₱15,000 MSC up. */
+    private function sssEcAmountForMsc(float $msc): float
+    {
+        return $msc >= 15000.0 ? 30.0 : 10.0;
+    }
+
     private function resolveSssContributionsFromBracket(array $bracket): array
     {
         $msc = round((float) ($bracket['msc'] ?? 0), 2);
@@ -1154,11 +1160,12 @@ class PayrollCalculatorService
 
         $employee = $eeFromTable ? round((float) $eeRaw, 2) : round($msc * 0.05, 2);
         $employer = $erFromTable ? round((float) $erRaw, 2) : round($msc * 0.10, 2);
-        $ec = $ecFromTable ? round((float) $ecRaw, 2) : 30.0;
+        // ponytail: EC tier is fixed by MSC (Circular 2024-006); ignore stale flat-₱30 in JSON/DB bracket rows.
+        $ec = $this->sssEcAmountForMsc($msc);
 
-        $amountsSource = ($eeFromTable && $erFromTable && $ecFromTable)
+        $amountsSource = ($eeFromTable && $erFromTable)
             ? 'bracket_table'
-            : (($eeFromTable || $erFromTable || $ecFromTable) ? 'mixed_table_msc' : 'msc_schedule');
+            : (($eeFromTable || $erFromTable) ? 'mixed_table_msc' : 'msc_schedule');
 
         return [
             'employee' => $employee,
@@ -1225,9 +1232,11 @@ class PayrollCalculatorService
                 'law_reference' => 'RA 11199',
                 'circular_reference' => 'SSS Circular No. 2024-006 (effective Jan 2025)',
                 'computation_basis' => 'Lookup MSC from salary range, then apply contribution amounts from `sss_brackets` (or MSC-based 5% EE + 10% ER + EC when columns absent). Total regular SS is 15% of MSC since January 2025 — never apply percentages to raw basic salary.',
-                'rate_summary' => 'SSS regular program: 15% of MSC (5% employee + 10% employer) effective Jan 2025; EC employer-only ₱30 per Circular 2024-006.',
+                'rate_summary' => 'SSS regular program: 15% of MSC (5% employee + 10% employer) effective Jan 2025; EC employer-only ₱10/₱30 tier per Circular 2024-006.',
                 'amounts_source' => $resolved['amounts_source'],
-                'ec_rule' => 'EC ₱30.00 (flat amount per SSS Circular No. 2024-006)',
+                'ec_rule' => $ec >= 30.0
+                    ? 'EC ₱30.00 (MSC ₱15,000 and above per SSS Circular No. 2024-006)'
+                    : 'EC ₱10.00 (MSC below ₱15,000 per SSS Circular No. 2024-006)',
                 'employee_share_cap' => $employeeShareCap,
                 'employee_share_corrected' => $employeeShareCorrected,
                 'membership_note' => $membershipType !== 'regular'

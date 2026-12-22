@@ -144,7 +144,7 @@ class StatutoryContributionSeeder extends Seeder
     {
         $employee = round($msc * 0.05, 2);
         $employer = round($msc * 0.10, 2);
-        $ec = 30.00;
+        $ec = $msc >= 15000.0 ? 30.00 : 10.00;
         $employerTotal = round($employer + $ec, 2);
         $overall = round($employee + $employerTotal, 2);
 
