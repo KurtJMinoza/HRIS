@@ -9641,3 +9641,91 @@ export async function getMyPayrollAdjustments() {
   if (!res.ok) throw new Error(data.message || 'Failed to load payroll adjustments')
   return data
 }
+
+// ── Payroll Accounting Variable Mapping ──────────────────────────
+
+export async function getAccountingComponents() {
+  const res = await authenticatedFetch('/admin/payroll-accounting/components')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to load accounting components')
+  return data
+}
+
+export async function getPayrollVariables() {
+  const res = await authenticatedFetch('/admin/payroll-accounting/variables')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to load payroll variables')
+  return data
+}
+
+export async function createAccountingComponent(payload) {
+  const res = await authenticatedFetch('/admin/payroll-accounting/components', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || Object.values(data.errors || {}).flat().join(' ') || 'Failed to create component')
+  return data
+}
+
+export async function deleteAccountingComponent(componentId) {
+  const res = await authenticatedFetch(`/admin/payroll-accounting/components/${componentId}`, {
+    method: 'DELETE',
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to delete component')
+  return data
+}
+
+export async function saveAccountingMapping(componentId, variables) {
+  const res = await authenticatedFetch(`/admin/payroll-accounting/components/${componentId}/mapping`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ variables }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.errors?.variables?.join(' ') || data.message || 'Failed to save mapping')
+  return data
+}
+
+export async function clearAccountingMapping(componentId) {
+  const res = await authenticatedFetch(`/admin/payroll-accounting/components/${componentId}/mapping`, {
+    method: 'DELETE',
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to clear mapping')
+  return data
+}
+
+export async function updateAccountingEntryType(componentId, entryType) {
+  const res = await authenticatedFetch(`/admin/payroll-accounting/components/${componentId}/entry-type`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ entry_type: entryType }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to update entry type')
+  return data
+}
+
+export async function getAccountingFinalizedRuns(companyId) {
+  const res = await authenticatedFetch(`/admin/payroll-accounting/finalized-runs?company_id=${encodeURIComponent(companyId)}`)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to load runs')
+  return data
+}
+
+export async function compareAccountingEntry(runId, companyId) {
+  const res = await authenticatedFetch(`/admin/payroll-accounting/compare/${runId}/${companyId}`)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to load comparison')
+  return data
+}
+
+export async function getAccountingMappingHistory(componentId) {
+  const res = await authenticatedFetch(`/admin/payroll-accounting/components/${componentId}/history`)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'Failed to load mapping history')
+  return data
+}

@@ -361,4 +361,65 @@ class AttendanceRefundReportColumnTest extends TestCase
         $this->assertSame('Included in Basic Pay', $salaryColumn['subtitle'] ?? null);
         $this->assertNull(collect($payload['columns'])->firstWhere('key', 'attendance_refund'));
     }
+
+    public function test_other_reason_refund_on_basic_pay_line_counts_as_non_basic_refund(): void
+    {
+        $payslip = new Payslip;
+        $payslip->forceFill([
+            'status' => Payslip::STATUS_FINALIZED,
+            'gross_pay' => 10200,
+            'total_deductions' => 0,
+            'net_pay' => 10200,
+            'snapshot' => ['summary' => [
+                'payroll_report_v2' => true,
+                'display_gross_pay' => 10200,
+                'display_net_pay' => 10200,
+                'daily_computation_earning_lines' => [['key' => 'daily:regular_pay', 'label' => 'Basic Pay', 'amount' => 10000]],
+                'payslip_earning_lines' => [[
+                    'key' => 'refund_basic_pay',
+                    'label' => 'Payroll Adjustment — Other',
+                    'amount' => 200,
+                    'component_code' => 'refund_basic_pay',
+                    'source' => 'basic_pay',
+                    'metadata' => ['reason' => 'other'],
+                ]],
+            ]],
+        ]);
+
+        $row = $this->rowForPayslip($payslip);
+
+        $this->assertEqualsWithDelta(0.0, (float) $row['basic_pay_refund_total'], 0.001);
+        $this->assertEqualsWithDelta(200.0, (float) $row['non_basic_pay_refund_total'], 0.001);
+        $this->assertEqualsWithDelta(10000.0, (float) $row['regular_basic_pay'], 0.02);
+    }
+
+    public function test_custom_refund_labeled_allowance_is_not_also_counted_as_allowance(): void
+    {
+        $payslip = new Payslip;
+        $payslip->forceFill([
+            'status' => Payslip::STATUS_FINALIZED,
+            'gross_pay' => 13800,
+            'total_deductions' => 0,
+            'net_pay' => 13800,
+            'snapshot' => ['summary' => [
+                'payroll_report_v2' => true,
+                'display_gross_pay' => 13800,
+                'display_net_pay' => 13800,
+                'daily_computation_earning_lines' => [['key' => 'daily:regular_pay', 'label' => 'Regular pay', 'amount' => 10000]],
+                'payslip_earning_lines' => [[
+                    'key' => 'refund_non_basic_payroll',
+                    'label' => 'Payroll Refund — allowance not in basic',
+                    'amount' => 3800,
+                    'category' => 'other_payroll_adjustment',
+                    'component_code' => 'refund_non_basic_payroll',
+                    'metadata' => ['reason' => 'custom_non_basic_payroll_refund'],
+                ]],
+            ]],
+        ]);
+
+        $row = $this->rowForPayslip($payslip);
+
+        $this->assertEqualsWithDelta(0.0, (float) $row['allowance'], 0.001);
+        $this->assertEqualsWithDelta(3800.0, (float) $row['non_basic_pay_refund_total'], 0.001);
+    }
 }

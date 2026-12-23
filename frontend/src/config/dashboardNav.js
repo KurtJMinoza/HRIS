@@ -106,6 +106,7 @@ export const adminNavItems = [
       { to: '/admin/daily-computation', end: false, label: 'Daily Payroll', icon: Calculator },
       { to: '/admin/execom/employees', end: false, label: 'EXECOM Payroll', icon: UserCog },
       { to: '/admin/consultant/payroll/finalize', end: false, label: 'Consultant Payroll', icon: Users, requiredPermissions: ['consultant.view', 'consultant.payroll.generate', 'consultant.payroll.finalize', 'payslip.generate', 'payslip.finalize'] },
+      { to: '/admin/payroll-accounting', end: false, label: 'Payroll Accounting', icon: ClipboardList, requiredPermissions: ['payroll_accounting.view'] },
     ],
   },
 

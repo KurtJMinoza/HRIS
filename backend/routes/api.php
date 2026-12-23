@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AdminUserAccountController;
 use App\Http\Controllers\Admin\ApprovalWorkflowSettingsController;
+use App\Http\Controllers\Admin\AccountingVariableMappingController;
 use App\Http\Controllers\Admin\AreaController;
 use App\Http\Controllers\Admin\AttendanceCorrectionController;
 use App\Http\Controllers\Admin\EmployeeActivityLogController;
@@ -818,6 +819,20 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/reports/deduction-alphalist/cutoffs', [PayrollReportController::class, 'deductionAlphalistCutoffs']);
             Route::get('/reports/deduction-alphalist', [PayrollReportController::class, 'deductionAlphalist']);
             Route::get('/reports/deduction-alphalist/xlsx', [PayrollReportController::class, 'downloadDeductionAlphalistExcel']);
+        });
+        Route::middleware('permission:payroll_accounting.view')->group(function () {
+            Route::get('/admin/payroll-accounting/components', [AccountingVariableMappingController::class, 'index']);
+            Route::get('/admin/payroll-accounting/variables', [AccountingVariableMappingController::class, 'variables']);
+            Route::get('/admin/payroll-accounting/components/{id}/history', [AccountingVariableMappingController::class, 'history'])->whereNumber('id');
+            Route::get('/admin/payroll-accounting/finalized-runs', [AccountingVariableMappingController::class, 'finalizedRuns']);
+            Route::get('/admin/payroll-accounting/compare/{runId}/{companyId}', [AccountingVariableMappingController::class, 'compare'])->whereNumber('runId')->whereNumber('companyId');
+        });
+        Route::middleware('permission:payroll_accounting.manage')->group(function () {
+            Route::post('/admin/payroll-accounting/components', [AccountingVariableMappingController::class, 'store']);
+            Route::put('/admin/payroll-accounting/components/{id}/mapping', [AccountingVariableMappingController::class, 'saveMapping'])->whereNumber('id');
+            Route::patch('/admin/payroll-accounting/components/{id}/entry-type', [AccountingVariableMappingController::class, 'updateEntryType'])->whereNumber('id');
+            Route::delete('/admin/payroll-accounting/components/{id}/mapping', [AccountingVariableMappingController::class, 'clearMapping'])->whereNumber('id');
+            Route::delete('/admin/payroll-accounting/components/{id}', [AccountingVariableMappingController::class, 'destroy'])->whereNumber('id');
         });
         Route::middleware('permission:approval.workflow.manage')->group(function () {
             Route::get('/admin/approval-workflow-settings', [ApprovalWorkflowSettingsController::class, 'index']);

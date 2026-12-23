@@ -48,6 +48,7 @@ const NotificationsCenter = lazy(() => import('@/pages/NotificationsCenter'))
 const AdminEmailNotifications = lazy(() => import('@/pages/AdminEmailNotifications'))
 const AdminEvaluation = lazy(() => import('@/pages/AdminEvaluation'))
 const AdminRefundsPage = lazy(() => import('@/pages/AdminRefundsPage'))
+const AdminPayrollAccountingMappingPage = lazy(() => import('@/pages/AdminPayrollAccountingMappingPage'))
 const EmployeeDashboard = lazy(() => import('@/pages/EmployeeDashboard'))
 const EmployeeAttendance = lazy(() => import('@/pages/EmployeeAttendance'))
 const EmployeeHolidaysPage = lazy(() => import('@/pages/EmployeeHolidaysPage'))
@@ -159,6 +160,11 @@ export const HR_PANEL_CHILD_ROUTES = [
     key="hr-refunds"
     path="refunds"
     element={withSuspense(<AdminRefundsPage />, <DataTableRouteFallback titleWidth="w-72" />)}
+  />,
+  <Route
+    key="hr-payroll-accounting"
+    path="payroll-accounting"
+    element={withSuspense(<AdminPayrollAccountingMappingPage />, <DataTableRouteFallback titleWidth="w-72" />)}
   />,
   <Route
     key="hr-deduction-schedule-settings"

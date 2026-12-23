@@ -202,6 +202,10 @@ return [
         ['slug' => 'email_notifications.view', 'module' => 'email_notifications', 'label' => 'View email notifications', 'description' => 'View email notification settings and logs'],
         ['slug' => 'email_notifications.manage', 'module' => 'email_notifications', 'label' => 'Manage email notifications', 'description' => 'Configure email notification settings, templates, and retry failed emails'],
 
+        // 20b. Payroll Accounting (variable mapping — read-only against payroll data)
+        ['slug' => 'payroll_accounting.view', 'module' => 'payroll_accounting', 'label' => 'View payroll accounting mappings', 'description' => 'Open the Payroll Accounting Variable Mapping page and view configured component → variable assignments'],
+        ['slug' => 'payroll_accounting.manage', 'module' => 'payroll_accounting', 'label' => 'Manage payroll accounting mappings', 'description' => 'Create, edit, and remove variable mappings for the 28 accounting components'],
+
         // 21. Performance Evaluation
         ['slug' => 'evaluations.view', 'module' => 'evaluations', 'label' => 'View evaluations', 'description' => 'Open the Performance Evaluation module and view assigned or own evaluation records'],
         ['slug' => 'evaluations.create', 'module' => 'evaluations', 'label' => 'Complete evaluations', 'description' => 'Fill and submit assigned evaluations (self, supervisor, peer, or other assigned roles)'],
@@ -242,6 +246,8 @@ return [
             'reports.payroll',
             'reports.export',
             'holidays.view',
+            'payroll_accounting.view',
+            'payroll_accounting.manage',
         ],
         /**
          * Org heads use the same Employee app UI as staff. Scoped data via DataScopeService.

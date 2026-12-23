@@ -3422,7 +3422,7 @@ class PayslipService
     /**
      * @param  array<string, mixed>  $line
      */
-    private function payrollLineCategory(array $line, bool $earning): string
+    public function payrollLineCategory(array $line, bool $earning): string
     {
         $explicit = $this->normalizePayrollLineCategory($line['category'] ?? null);
         if ($explicit !== null) {

@@ -73,6 +73,7 @@ const pathToPermissions = {
   '/admin/compensation/deductions-loans': ['compensation.view'],
   '/admin/compensation/generate-payslips': ['payslip.generate', 'consultant.payroll.generate', 'execom.payroll.generate'],
   '/admin/refunds': ['refunds.view'],
+  '/admin/payroll-accounting': ['payroll_accounting.view'],
   '/admin/compensation/13th-month-pay': ['thirteenth_month.view'],
   '/admin/compensation/finalize-payroll': ['payslip.finalize'],
   '/admin/execom/employees': ['execom.view', 'execom.manage'],

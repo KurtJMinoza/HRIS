@@ -1267,7 +1267,8 @@ class PayrollReportService
                 }
                 $reason = $this->refundReasonFromLine($line);
                 $isBasicPay = RefundRequest::isBasicPayConnectedRefundReason($reason);
-                if (! $isBasicPay) {
+                // Generic "Other" refunds (e.g. SSS/Pag-IBIG loan refunds) ride on refund_basic_pay lines but are not basic pay.
+                if (! $isBasicPay && $reason !== RefundRequest::REASON_OTHER) {
                     $source = strtolower(trim((string) ($line['source'] ?? $line['category'] ?? '')));
                     $component = strtolower(trim((string) ($line['component_code'] ?? $line['key'] ?? '')));
                     $isBasicPay = in_array($source, ['basic_pay', 'paid_leave'], true)
@@ -1778,8 +1779,10 @@ class PayrollReportService
             if ($amount <= 0.0) {
                 continue;
             }
-            $categoryKey = $this->refundMetricCategoryKey($line);
-            if ($categoryKey === null || ! array_key_exists($categoryKey, $categoryTotals)) {
+            // Remove the refund from the same bucket frozenPayslipLineMetrics() counted it in
+            // (e.g. a custom "allowance not in basic" refund lands in allowance by label).
+            $categoryKey = $this->payslipService->payrollLineCategory($line, true);
+            if (! array_key_exists($categoryKey, $categoryTotals)) {
                 continue;
             }
             $categoryTotals[$categoryKey] = round(max(0.0, (float) $categoryTotals[$categoryKey] - $amount), 2);
@@ -1798,58 +1801,6 @@ class PayrollReportService
         }
 
         return $adjusted;
-    }
-
-    /**
-     * @param  array<string, mixed>  $line
-     */
-    private function refundMetricCategoryKey(array $line): ?string
-    {
-        $reason = $this->refundReasonFromLine($line);
-        if ($reason !== null && in_array($reason, RefundRequest::HOLIDAY_PAY_REPORT_REASONS, true)) {
-            return 'holiday_pay';
-        }
-
-        $category = strtolower(trim((string) ($line['category'] ?? '')));
-        if ($category === 'basic_pay') {
-            return 'regular_pay';
-        }
-        if ($category !== '') {
-            return $category;
-        }
-
-        $componentCode = strtolower(trim((string) ($line['component_code'] ?? $line['key'] ?? '')));
-        if (str_contains($componentCode, 'refund_overtime')) {
-            return 'overtime_pay';
-        }
-        if (str_contains($componentCode, 'refund_night')) {
-            return 'night_differential';
-        }
-        if (str_contains($componentCode, 'refund_holiday') || str_contains($componentCode, 'refund_rest_day')) {
-            return 'holiday_pay';
-        }
-        if (str_contains($componentCode, 'refund_leave')) {
-            return 'paid_leave';
-        }
-        if (str_contains($componentCode, 'refund_basic')) {
-            return 'regular_pay';
-        }
-
-        $label = strtolower(trim((string) ($line['label'] ?? $line['name'] ?? '')));
-        if (str_contains($label, 'overtime')) {
-            return 'overtime_pay';
-        }
-        if (str_contains($label, 'night')) {
-            return 'night_differential';
-        }
-        if (str_contains($label, 'holiday') || str_contains($label, 'rest day') || str_contains($label, 'rest-day')) {
-            return 'holiday_pay';
-        }
-        if (str_contains($label, 'leave')) {
-            return 'paid_leave';
-        }
-
-        return 'other_earning';
     }
 
     /**
