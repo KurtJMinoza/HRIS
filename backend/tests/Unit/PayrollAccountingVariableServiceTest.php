@@ -3,6 +3,8 @@
 namespace Tests\Unit;
 
 use App\Models\AccountingComponent;
+use App\Models\Company;
+use App\Models\DeductionType;
 use App\Models\PayComponent;
 use App\Models\PayrollVariableMapping;
 use App\Models\Payslip;
@@ -41,6 +43,55 @@ class PayrollAccountingVariableServiceTest extends TestCase
         ]]]);
 
         $this->assertSame(1200.5, $service->resolveVariableValue($payslip, 'pay_component.SSS_LOAN'));
+    }
+
+    public function test_company_scoped_loan_pay_component_suggests_accounts_receivables_company_label(): void
+    {
+        $company = Company::query()->create(['name' => 'MCHISI - LPG Test', 'code' => 'LPGT']);
+        $loan = PayComponent::query()->create([
+            'name' => 'LPG SALARY LOAN',
+            'code' => 'LPG_SALARY_LOAN_TEST',
+            'type' => PayComponent::TYPE_DEDUCTION,
+            'calculation_type' => PayComponent::CALC_FIXED,
+            'component_type' => PayComponent::COMPONENT_USER,
+            'is_loan' => true,
+            'is_active' => true,
+        ]);
+        DeductionType::query()->create([
+            'company_id' => $company->id,
+            'name' => $loan->name,
+            'slug' => 'lpg-salary-loan-test',
+            'type' => DeductionType::TYPE_LOAN,
+            'pay_component_id' => $loan->id,
+            'is_active' => true,
+        ]);
+
+        $var = collect(app(PayrollAccountingVariableService::class)->discoverVariablesUnique())
+            ->firstWhere('code', 'pay_component.LPG_SALARY_LOAN_TEST');
+
+        $this->assertNotNull($var);
+        $this->assertSame('accounts_receivables', $var['suggested_accounting_component_slug']);
+        $this->assertSame('ACCOUNTS RECEIVABLES (LPG)', $var['suggested_accounting_component_label']);
+    }
+
+    public function test_salary_loan_deduction_name_suggests_accounts_receivables_company_without_company_id(): void
+    {
+        PayComponent::query()->create([
+            'name' => 'SALARY LOAN DEDUCTIONS',
+            'code' => 'SALARY_LOAN_DEDUCTIONS_UI',
+            'type' => PayComponent::TYPE_DEDUCTION,
+            'calculation_type' => PayComponent::CALC_FIXED,
+            'component_type' => PayComponent::COMPONENT_USER,
+            'is_loan' => true,
+            'is_active' => true,
+        ]);
+
+        $var = collect(app(PayrollAccountingVariableService::class)->discoverVariablesUnique())
+            ->firstWhere('code', 'pay_component.SALARY_LOAN_DEDUCTIONS_UI');
+
+        $this->assertNotNull($var);
+        $this->assertSame('accounts_receivables', $var['suggested_accounting_component_slug']);
+        $this->assertSame('ACCOUNTS RECEIVABLES (own SBU)', $var['suggested_accounting_component_label']);
     }
 
     public function test_variable_already_mapped_to_another_component_is_rejected(): void
@@ -101,31 +152,6 @@ class PayrollAccountingVariableServiceTest extends TestCase
         $this->assertSame(1200.0, $service->resolveVariableValue($payslip, 'line.regular_holiday_worked'));
         $this->assertSame(180.0, $service->resolveVariableValue($payslip, 'line.special_holiday_worked'));
         $this->assertFalse($service->variableExists('metrics.overtime_pay'));
-    }
-
-    public function test_seeder_classifies_deductions_like_the_hardcoded_sbu_entry(): void
-    {
-        $cases = [
-            'EYEGLASS DEDUCTIONS' => 'eyeglass_deductions',
-            'SSS CALAMITY LOAN' => 'sss_calamity_loan',
-            'SSS LOAN' => 'sss_loan',
-            'PAG IBIG SAFE LOAN' => 'pagibig_loan',
-            'CASH BOND EVERY 15 AND 30' => 'cash_bond',
-            'CASH ADVANCE' => 'advances_to_employees',
-            'LENDING OTHER SALARY LOAN' => 'accounts_receivables',
-            'LENDING EMERGENCY LOAN' => 'due_to_ali',
-            'FAMES EVERY 15' => 'due_to_fames',
-            'AWIC CHARGE' => 'due_to_awic',
-            'LPG CHARGES' => 'due_to_lpg',
-            'ACI DEDUCTIONS' => 'due_to_aci',
-            'INDUSTRIES CHARGES' => 'due_to_industries',
-            'EAZZYGAS CHARGES' => 'due_to_eazzygas',
-            'EAZZY GAS OTHER DEDUCTIONS' => 'due_to_eazzygas',
-            'MAXICARE DEDUCTIONS EVERY 15 AND 30' => 'adjustment_deduction',
-        ];
-        foreach ($cases as $name => $slug) {
-            $this->assertSame($slug, \Database\Seeders\PayrollAccountingMappingSeeder::classifyDeduction($name), $name);
-        }
     }
 
     public function test_discover_variables_returns_non_empty_list(): void

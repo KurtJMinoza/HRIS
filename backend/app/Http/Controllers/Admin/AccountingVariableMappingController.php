@@ -71,6 +71,14 @@ class AccountingVariableMappingController extends Controller
             'description' => 'nullable|string|max:255',
         ]);
 
+        $label = trim($request->input('label'));
+        if (AccountingComponent::query()->where('slug', 'accounts_receivables')->exists()
+            && preg_match('/accounts?\s*receivable/i', $label)) {
+            return response()->json([
+                'message' => 'Use the existing ACCOUNTS RECEIVABLES component — it is labeled per SBU (e.g. ACCOUNTS RECEIVABLES (AWIC)) on each company entry.',
+            ], 422);
+        }
+
         $maxSort = (int) AccountingComponent::query()->max('sort_order');
         $slug = \Illuminate\Support\Str::slug($request->input('label'), '_');
         $baseSlug = $slug ?: 'custom_component';
@@ -83,7 +91,7 @@ class AccountingVariableMappingController extends Controller
         $component = AccountingComponent::create([
             'sort_order' => $maxSort + 1,
             'slug' => $slug ?: $baseSlug,
-            'label' => trim($request->input('label')),
+            'label' => $label,
             'description' => trim($request->input('description', '')),
             'entry_type' => $request->input('entry_type'),
             'is_active' => true,

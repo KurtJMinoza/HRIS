@@ -89,6 +89,7 @@ class PayrollAccountingEntryServiceTest extends TestCase
             ['id' => 3, 'name' => 'MCHISI LPG'],
             ['id' => 4, 'name' => 'FAMES'],
             ['id' => 5, 'name' => 'Industries Co.'],
+            ['id' => 6, 'name' => 'Amalgamated Lending Inc.'],
         ])->map(function (array $row): Company {
             $company = new Company(['name' => $row['name']]);
             $company->id = $row['id'];
@@ -99,21 +100,25 @@ class PayrollAccountingEntryServiceTest extends TestCase
         $byId = collect($companies)->keyBy('id');
 
         $cases = [
-            [1, 'EAZZYGAS CHARGES', 'ACCOUNTS RECEIVABLES '],
-            [1, 'SALARY LOAN DEDUCTIONS', 'ACCOUNTS RECEIVABLES '],
-            [2, 'AWIC CHARGE', 'ACCOUNTS RECEIVABLES '],
-            [2, 'SSS LOAN DEDUCTION', 'ACCOUNTS RECEIVABLES '],
-            [3, 'LPG CHARGES', 'ACCOUNTS RECEIVABLES '],
-            [3, 'LPG CHARGE INTEREST PAY', 'ACCOUNTS RECEIVABLES '],
-            [4, 'PAG IBIG LOAN PAYMENT', 'ACCOUNTS RECEIVABLES '],
-            [5, 'INDUSTRIES CHARGES', 'ACCOUNTS RECEIVABLES '],
-            [4, 'FAMES EVERY 15 AND 30', 'DUE TO FAMES'],
+            [1, 'EAZZYGAS CHARGES', null],
+            [1, 'SALARY LOAN DEDUCTIONS', null],
+            [2, 'AWIC CHARGE', null],
+            [2, 'SSS LOAN DEDUCTION', null],
+            [3, 'LPG CHARGES', null],
+            [3, 'LPG CHARGE INTEREST PAY', null],
+            [4, 'PAG IBIG LOAN PAYMENT', null],
+            [5, 'INDUSTRIES CHARGES', null],
+            [6, 'LENDING SALARY DEDUCTION EVERY 15 AND 30', null],
+            [4, 'FAMES EVERY 15 AND 30', null],
             [2, 'FAMES SHARED DEDUCTION', 'DUE TO FAMES'],
-            [5, 'INDUSTRIES DEDUCTION LOAN', 'DUE TO INDUSTRIES'],
+            [5, 'INDUSTRIES DEDUCTION LOAN', null],
+            [3, 'LENDING EMERGENCY LOAN', 'DUE TO ALI'],
+            [2, 'AWIC DEDUCTION EVERY 30', null],
         ];
 
         foreach ($cases as [$companyId, $label, $expectedAccount]) {
             $paying = $byId->get($companyId);
+            $expectedAccount ??= $service->sbuAccountsReceivablesCreditLabel($paying);
             [$account] = $classify->invoke($service, $label, $paying, $companies, true);
             $this->assertSame($expectedAccount, $account, $label.' on '.$paying->name);
         }
@@ -286,7 +291,7 @@ class PayrollAccountingEntryServiceTest extends TestCase
 
         [$label] = $method->invoke($service, 'SALARY LOAN DEDUCTIONS', $lpg, [$lpg], true);
 
-        $this->assertSame('ACCOUNTS RECEIVABLES ', $label);
+        $this->assertSame($service->sbuAccountsReceivablesCreditLabel($lpg), $label);
     }
 
     public function test_other_underpayment_on_refund_basic_pay_line_counts_as_basic_connected(): void

@@ -193,6 +193,18 @@ function VariableMeta({ variable }) {
           Shareable — can be used in multiple components
         </span>
       ) : null}
+      {variable.suggested_accounting_component_label ? (
+        <span
+          className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200"
+          title={
+            variable.suggested_accounting_component_slug
+              ? `Suggested component: ${variable.suggested_accounting_component_slug}`
+              : undefined
+          }
+        >
+          Suggested — {variable.suggested_accounting_component_label}
+        </span>
+      ) : null}
     </div>
   )
 }

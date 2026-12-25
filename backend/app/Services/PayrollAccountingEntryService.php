@@ -889,7 +889,7 @@ class PayrollAccountingEntryService
             ['label' => 'EYEGLASS DEDUCTIONS', 'side' => 'credit', 'remark' => ''],
             ['label' => 'ADVANCES TO EMPLOYEES', 'side' => 'credit', 'remark' => ''],
             ['label' => 'CASH BOND', 'side' => 'credit', 'remark' => ''],
-            ['label' => 'ACCOUNTS RECEIVABLES ', 'side' => 'credit', 'remark' => ''],
+            ['label' => $this->sbuAccountsReceivablesCreditLabel($company), 'side' => 'credit', 'remark' => ''],
             ['label' => 'DUE TO AWIC', 'side' => 'credit', 'remark' => ''],
             ['label' => 'DUE TO ACI', 'side' => 'credit', 'remark' => ''],
             ['label' => 'DUE TO LPG', 'side' => 'credit', 'remark' => ''],
@@ -1576,7 +1576,9 @@ class PayrollAccountingEntryService
         if (preg_match('/EYE\s*GLASS|IDEAL\s*VISION|OPTICAL/', $text) || (str_contains($text, 'IDEAL') && str_contains($text, 'VISION'))) {
             return ['EYEGLASS DEDUCTIONS', ''];
         }
-        $sbuReceivableCredit = 'ACCOUNTS RECEIVABLES ';
+        $sbuReceivableCredit = $sbuOperating
+            ? $this->sbuAccountsReceivablesCreditLabel($payingCompany)
+            : 'ACCOUNTS RECEIVABLE';
         if (preg_match('/\bSSS\b.*\bCALAMITY\b|\bCALAMITY\b.*\bSSS\b/', $text)) {
             return $sbuOperating ? [$sbuReceivableCredit, ''] : ['SSS LOAN PAYABLE', 'Employee SSS Loan'];
         }
@@ -1593,14 +1595,22 @@ class PayrollAccountingEntryService
             return ['ADVANCES TO EMPLOYEES', ''];
         }
         if (str_contains($text, 'RECEIVABLE')) {
-            return [$sbuOperating ? 'ACCOUNTS RECEIVABLES ' : 'ACCOUNTS RECEIVABLE', ''];
+            return [$sbuOperating ? $sbuReceivableCredit : 'ACCOUNTS RECEIVABLE', ''];
         }
 
         if ($sbuOperating) {
             if ($this->isSbuInternalReceivableDeduction($payingCompany, $text)) {
-                return ['ACCOUNTS RECEIVABLES ', ''];
+                return [$sbuReceivableCredit, ''];
+            }
+            $ownSbuToken = $this->sbuOperatingDueToToken($payingCompany);
+            if ($ownSbuToken !== '' && str_contains($text, $ownSbuToken)) {
+                return [$sbuReceivableCredit, ''];
             }
             if (preg_match('/\bLENDING\b|AMALGAMATED LENDING/', $text)) {
+                if ($this->companyAccountingShortName($payingCompany) === 'ALI') {
+                    return [$sbuReceivableCredit, ''];
+                }
+
                 return ['DUE TO ALI', ''];
             }
             if (preg_match('/\bFAMES\b/', $text)) {
@@ -1662,6 +1672,26 @@ class PayrollAccountingEntryService
         }
 
         return 'DUE TO '.$short;
+    }
+
+    /** SBU operating chart: receivables from employees/consultants on this company's own loans/charges. */
+    public function sbuAccountsReceivablesCreditLabel(Company $company): string
+    {
+        $suffix = $this->sbuOperatingDueToToken($company);
+
+        return 'ACCOUNTS RECEIVABLES ('.$suffix.')';
+    }
+
+    public function sbuOperatingDueToToken(Company $company): string
+    {
+        $short = strtoupper($this->companyAccountingShortName($company));
+
+        return str_starts_with($short, 'MCHISI - ') ? trim(substr($short, 9)) : $short;
+    }
+
+    public function ownDueToComponentSlug(Company $company): string
+    {
+        return 'due_to_'.strtolower(str_replace('MCHISI - ', '', $this->companyAccountingShortName($company)));
     }
 
     /**
@@ -1833,7 +1863,7 @@ class PayrollAccountingEntryService
             return 'ACI';
         }
 
-        $normalized = strtoupper((string) preg_replace('/[^A-Z0-9]+/', ' ', (string) $company->name));
+        $normalized = trim(strtoupper((string) preg_replace('/[^A-Z0-9]+/i', ' ', (string) $company->name)));
         return match (true) {
             str_contains($normalized, 'AWIC') => 'AWIC',
             str_contains($normalized, 'EAZZY') => 'EAZZYGAS',

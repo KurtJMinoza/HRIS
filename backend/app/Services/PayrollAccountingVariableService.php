@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AccountingComponent;
 use App\Models\DeductionScheduleSetting;
+use App\Models\DeductionType;
 use App\Models\PayComponent;
 use App\Models\Company;
 use App\Models\PayrollBatchRun;
@@ -23,6 +24,7 @@ use Illuminate\Validation\ValidationException;
 class PayrollAccountingVariableService
 {
     public const PAY_COMPONENT_PREFIX = 'pay_component.';
+
 
     // ──────────────────────────────────────────────────────────────
     // Variable discovery — introspects existing payroll structures
@@ -52,30 +54,122 @@ class PayrollAccountingVariableService
      */
     private function payComponentVariables(): array
     {
-        return PayComponent::query()
+        $components = PayComponent::query()
             ->where('is_active', true)
             ->where(fn ($q) => $q->whereNull('component_type')->orWhere('component_type', '!=', PayComponent::COMPONENT_SYSTEM))
             ->orderBy('name')
-            ->get(['id', 'code', 'name', 'type', 'is_loan'])
-            ->map(function (PayComponent $c) {
-                $isDeduction = $c->type === PayComponent::TYPE_DEDUCTION;
-                $isLoan = $c->is_loan || str_contains(strtoupper($c->name), 'LOAN');
+            ->get(['id', 'code', 'name', 'type', 'is_loan']);
 
-                return [
-                    'code' => self::PAY_COMPONENT_PREFIX.$c->code,
-                    'label' => trim($c->name),
-                    'description' => ($isDeduction ? 'Deduction' : 'Earning').' lines for Pay Component '.$c->code.' on the finalized payslip',
-                    'source' => 'Pay Components',
-                    'data_type' => 'decimal',
-                    'category' => match (true) {
-                        $isLoan => 'Pay Components — Loans',
-                        $isDeduction => 'Pay Components — Deductions',
-                        default => 'Pay Components — Earnings',
-                    },
-                ];
-            })
+        $loanTypesByPayComponent = DeductionType::query()
+            ->where('type', DeductionType::TYPE_LOAN)
+            ->whereIn('pay_component_id', $components->pluck('id'))
+            ->with('company:id,name')
+            ->get()
+            ->groupBy('pay_component_id');
+
+        return $components->map(function (PayComponent $c) use ($loanTypesByPayComponent) {
+            $isDeduction = $c->type === PayComponent::TYPE_DEDUCTION;
+            $isLoan = $c->is_loan || str_contains(strtoupper($c->name), 'LOAN');
+            $lenderCompanyId = null;
+            $lenderCompanyName = null;
+            foreach ($loanTypesByPayComponent->get($c->id, []) as $loanType) {
+                if ($loanType->company_id !== null) {
+                    $lenderCompanyId = (int) $loanType->company_id;
+                    $lenderCompanyName = $loanType->company?->name;
+                    break;
+                }
+            }
+            $suggestion = $this->suggestAccountingComponentForPayComponent(
+                (string) $c->name,
+                $isLoan,
+                $lenderCompanyId,
+                $lenderCompanyName,
+            );
+
+            $row = [
+                'code' => self::PAY_COMPONENT_PREFIX.$c->code,
+                'label' => trim($c->name),
+                'description' => ($isDeduction ? 'Deduction' : 'Earning').' lines for Pay Component '.$c->code.' on the finalized payslip',
+                'source' => 'Pay Components',
+                'data_type' => 'decimal',
+                'category' => match (true) {
+                    $isLoan => 'Pay Components — Loans',
+                    $isDeduction => 'Pay Components — Deductions',
+                    default => 'Pay Components — Earnings',
+                },
+            ];
+            if ($suggestion !== null) {
+                $row['suggested_accounting_component_slug'] = $suggestion['slug'];
+                $row['suggested_accounting_component_label'] = $suggestion['label'];
+            }
+
+            return $row;
+        })
             ->values()
             ->all();
+    }
+
+    /**
+     * Name-based routing for SBU accounting (mirrors PayrollAccountingEntryService::classifyOtherDeduction).
+     */
+    public static function classifyDeductionComponentSlug(string $name): string
+    {
+        $text = strtoupper((string) preg_replace('/[^A-Z0-9]+/i', ' ', $name));
+
+        return match (true) {
+            (bool) preg_match('/EYE\s*GLASS|IDEAL\s*VISION|OPTICAL/', $text) => 'eyeglass_deductions',
+            (bool) preg_match('/\bSSS\b.*\bCALAMITY\b|\bCALAMITY\b.*\bSSS\b/', $text) => 'sss_calamity_loan',
+            (bool) preg_match('/\bSSS\b.*\bLOAN\b|\bLOAN\b.*\bSSS\b/', $text) => 'sss_loan',
+            (bool) preg_match('/\b(HDMF|PAG\s?IBIG)\b.*\bLOAN\b/', $text) => 'pagibig_loan',
+            str_contains($text, 'CASH BOND') => 'cash_bond',
+            str_contains($text, 'ADVANCE') => 'advances_to_employees',
+            (bool) preg_match('/\bRECEIVABLE\b|\bSALARY\s+LOAN\b/', $text) => 'accounts_receivables',
+            (bool) preg_match('/\bLENDING\b/', $text) => 'due_to_ali',
+            (bool) preg_match('/\bFAMES\b/', $text) => 'due_to_fames',
+            (bool) preg_match('/\bAWIC\b/', $text) => 'due_to_awic',
+            (bool) preg_match('/\bACI\b/', $text) && ! preg_match('/\bAWIC\b/', $text) => 'due_to_aci',
+            (bool) preg_match('/\bLPG\b/', $text) => 'due_to_lpg',
+            (bool) preg_match('/\bINDUSTRIES\b/', $text) => 'due_to_industries',
+            (bool) preg_match('/\bEAZZY\s?GAS\b|\bEAZZY\b/', $text) => 'due_to_eazzygas',
+            (bool) preg_match('/\b(CHARGE|CHARGES|APMC|LOAN)\b/', $text) => 'accounts_receivables',
+            default => 'adjustment_deduction',
+        };
+    }
+
+    /**
+     * Label-only hint for mapping UI: company/SBU loans and same-SBU charges route to receivables.
+     *
+     * @return array{slug:string,label:string}|null
+     */
+    private function suggestAccountingComponentForPayComponent(
+        string $payComponentName,
+        bool $isLoan,
+        ?int $lenderCompanyId,
+        ?string $lenderCompanyName,
+    ): ?array {
+        unset($lenderCompanyName);
+        $entryService = app(PayrollAccountingEntryService::class);
+
+        if ($isLoan && $lenderCompanyId !== null) {
+            $lender = Company::query()->find($lenderCompanyId);
+
+            return [
+                'slug' => 'accounts_receivables',
+                'label' => $lender instanceof Company
+                    ? $entryService->sbuAccountsReceivablesCreditLabel($lender)
+                    : 'ACCOUNTS RECEIVABLES (SBU)',
+            ];
+        }
+
+        if (! $isLoan) {
+            return null;
+        }
+
+        if (self::classifyDeductionComponentSlug($payComponentName) !== 'accounts_receivables') {
+            return null;
+        }
+
+        return ['slug' => 'accounts_receivables', 'label' => 'ACCOUNTS RECEIVABLES (own SBU)'];
     }
 
     private function resolvePayComponentValue(Payslip $payslip, array $summary, string $variableCode): float
@@ -491,7 +585,7 @@ class PayrollAccountingVariableService
         $components = $this->listComponentsWithMappings();
         $centsBySlug = [];
         $ownChargeCents = 0;
-        $ownDueTo = 'due_to_'.strtolower(str_replace('MCHISI - ', '', $entryService->companyAccountingShortName($company)));
+        $ownDueTo = $entryService->ownDueToComponentSlug($company);
 
         foreach ($components as $component) {
             $mappings = $component->variableMappings->where('is_active', true);
@@ -517,8 +611,8 @@ class PayrollAccountingVariableService
                         continue;
                     }
                     $cents = (int) round($value * 100, 0, PHP_ROUND_HALF_UP);
-                    // Same as the hardcoded SBU entry: charges owed to the entry's own company are its receivable (e.g. LPG CHARGES on the LPG entry).
-                    if ($component->slug === $ownDueTo && str_contains($mapping->variable_code, 'CHARGE')) {
+                    // Own-SBU pay components map to due_to_* in seed data but post to ACCOUNTS RECEIVABLES (SBU) on that SBU's entry.
+                    if ($component->slug === $ownDueTo) {
                         $ownChargeCents += $cents;
                     } else {
                         $totalCents += $cents;
@@ -533,18 +627,56 @@ class PayrollAccountingVariableService
             $centsBySlug['accounts_receivables'] = ($centsBySlug['accounts_receivables'] ?? 0) + $ownChargeCents;
         }
 
-        return $components->map(function (AccountingComponent $component) use ($centsBySlug): array {
-            $entryType = $component->entry_type ?? 'debit';
-            $amount = isset($centsBySlug[$component->slug]) ? round($centsBySlug[$component->slug] / 100, 2) : null;
+        $sbuReceivablesLabel = $entryService->sbuAccountsReceivablesCreditLabel($company);
 
-            return [
-                'label' => $component->label,
+        $rows = $components
+            ->filter(fn (AccountingComponent $component) => $component->slug !== $ownDueTo)
+            ->map(function (AccountingComponent $component) use ($centsBySlug, $sbuReceivablesLabel): array {
+                $entryType = $component->entry_type ?? 'debit';
+                $amount = isset($centsBySlug[$component->slug]) ? round($centsBySlug[$component->slug] / 100, 2) : null;
+
+                return [
+                    'label' => $component->slug === 'accounts_receivables' ? $sbuReceivablesLabel : $component->label,
+                    'entry_type' => $entryType,
+                    'debit' => $entryType === 'debit' ? $amount : null,
+                    'credit' => $entryType === 'credit' ? $amount : null,
+                    'amount' => $amount ?? 0,
+                ];
+            })
+            ->values()
+            ->all();
+
+        return $this->mergeMappingEntryRowsByLabel($rows);
+    }
+
+    /**
+     * @param  list<array{label:string,entry_type:string,debit:?float,credit:?float,amount:float}>  $rows
+     * @return list<array{label:string,entry_type:string,debit:?float,credit:?float,amount:float}>
+     */
+    private function mergeMappingEntryRowsByLabel(array $rows): array
+    {
+        $merged = [];
+        foreach ($rows as $row) {
+            $label = $row['label'];
+            if (! isset($merged[$label])) {
+                $merged[$label] = $row;
+
+                continue;
+            }
+            $existing = $merged[$label];
+            $entryType = $existing['entry_type'] ?? 'debit';
+            $debit = round((float) ($existing['debit'] ?? 0) + (float) ($row['debit'] ?? 0), 2);
+            $credit = round((float) ($existing['credit'] ?? 0) + (float) ($row['credit'] ?? 0), 2);
+            $merged[$label] = [
+                'label' => $label,
                 'entry_type' => $entryType,
-                'debit' => $entryType === 'debit' ? $amount : null,
-                'credit' => $entryType === 'credit' ? $amount : null,
-                'amount' => $amount ?? 0,
+                'debit' => $entryType === 'debit' ? ($debit !== 0.0 ? $debit : null) : null,
+                'credit' => $entryType === 'credit' ? ($credit !== 0.0 ? $credit : null) : null,
+                'amount' => round((float) $existing['amount'] + (float) $row['amount'], 2),
             ];
-        })->values()->all();
+        }
+
+        return array_values($merged);
     }
 
     /**
