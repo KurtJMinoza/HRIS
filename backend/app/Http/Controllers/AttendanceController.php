@@ -88,6 +88,8 @@ class AttendanceController extends Controller
 
     private const LEAVE_BLOCK_MESSAGE = 'Attendance not allowed. You have an approved full-day leave for this date.';
 
+    private const PENDING_LEAVE_BLOCK_MESSAGE = 'Attendance not allowed. You have a pending leave for this date. Delete the pending leave to time in or time out.';
+
     private function attendanceTimezone(): string
     {
         return config('attendance.timezone', config('app.timezone', 'Asia/Manila'));
@@ -318,8 +320,10 @@ class AttendanceController extends Controller
      * Enforce leave-based attendance restrictions for today.
      *
      * Rules:
-     * - Full-day leave (vacation/sick/emergency/other) blocks all attendance.
-     * - Half Day (half_day + half_type):
+     * - Pending full-day leave blocks time-in and time-out until it is deleted.
+     * - Pending half-day and undertime leave do not block attendance.
+     * - Approved full-day leave (vacation/sick/emergency/other) blocks all attendance.
+     * - Approved Half Day (half_day + half_type):
      *   - AM half (leave morning, work afternoon): prevent first time-in before 12:00 PM.
      *   - PM half (work morning, leave afternoon): prevent time-out after 12:00 PM.
      * - Undertime leave does not block attendance; it only affects reports.
@@ -334,7 +338,7 @@ class AttendanceController extends Controller
 
         $leaves = LeaveRequest::query()
             ->where('user_id', $user->id)
-            ->where('status', LeaveRequest::STATUS_APPROVED)
+            ->whereIn('status', [LeaveRequest::STATUS_PENDING, LeaveRequest::STATUS_APPROVED])
             ->whereDate('start_date', '<=', $today)
             ->whereDate('end_date', '>=', $today)
             ->get();
@@ -345,8 +349,16 @@ class AttendanceController extends Controller
 
         foreach ($leaves as $leave) {
             // Undertime leave never blocks time-in/out; it is handled in reports.
-            if ($leave->type === 'undertime') {
+            // Pending half-day leave still allows the employee to time in and time out.
+            if ($leave->type === 'undertime' || ($leave->status === LeaveRequest::STATUS_PENDING && $leave->type === 'half_day')) {
                 continue;
+            }
+
+            // Pending full-day leave covers this date: no punch until the employee deletes it.
+            if ($leave->status === LeaveRequest::STATUS_PENDING) {
+                throw ValidationException::withMessages([
+                    'type' => [self::PENDING_LEAVE_BLOCK_MESSAGE],
+                ]);
             }
 
             if ($leave->type === 'half_day') {
