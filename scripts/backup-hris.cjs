@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Daily HRIS database export via mysqldump → plain .sql file (phpMyAdmin-compatible).
- * Default output: C:\Users\hr\Documents\DATABASE BACKUPS\hris - YYYY-MM-DD.sql
+ * Default output: C:\Users\hr\Documents\DATABASE BACKUPS\hris - YYYY-MM-DD-HHMM.sql
  *
  * Env overrides: BACKUP_DIR, MYSQLDUMP_BIN, BACKUP_TIMEZONE,
  * BACKUP_DAILY_RETENTION (default 7), BACKUP_WEEKLY_RETENTION (default 4)
@@ -93,12 +93,21 @@ function fileSizeBytes(filePath) {
   return fs.statSync(filePath).size;
 }
 
-function exportFileName(dateKey) {
-  return `${EXPORT_PREFIX}${dateKey}.sql`;
+function nowTimeKey(timezone) {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date()).replace(':', '');
+}
+
+function exportFileName(dateKey, timeKey) {
+  return `${EXPORT_PREFIX}${dateKey}-${timeKey}.sql`;
 }
 
 function parseExportDate(fileName) {
-  const match = fileName.match(/^hris - (\d{4}-\d{2}-\d{2})\.sql$/);
+  const match = fileName.match(/^hris - (\d{4}-\d{2}-\d{2})(?:-\d{4})?\.sql$/);
   return match ? match[1] : null;
 }
 
@@ -154,7 +163,7 @@ function applyRetention(backupRoot) {
     .map((entry) => entry.name)
     .map((name) => ({ name, dateKey: parseExportDate(name) }))
     .filter((entry) => entry.dateKey !== null)
-    .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey) || b.name.localeCompare(a.name));
 
   const keep = new Set(exports.slice(0, DAILY_RETENTION).map((entry) => entry.name));
 
@@ -185,7 +194,8 @@ function main() {
   const timezone = process.env.BACKUP_TIMEZONE || DEFAULT_TIMEZONE;
   const backupRoot = process.env.BACKUP_DIR || DEFAULT_BACKUP_DIR;
   const dateKey = todayKey(timezone);
-  const fileName = exportFileName(dateKey);
+  const timeKey = nowTimeKey(timezone);
+  const fileName = exportFileName(dateKey, timeKey);
   const sqlPath = path.join(backupRoot, fileName);
 
   fs.mkdirSync(backupRoot, { recursive: true });

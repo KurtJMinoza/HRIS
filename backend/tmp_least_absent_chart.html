@@ -1,0 +1,2024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Most present, least absent 2026</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      color: var(--foreground);
+      padding: 8px 0 16px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .sub {
+      margin: 0 0 18px;
+      color: var(--muted-foreground);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .stats {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      min-width: 120px;
+    }
+    .stat .label { font-size: 11px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat .value { font-size: 22px; font-weight: 700; margin-top: 2px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .panel h2 {
+      margin: 0 0 14px;
+      font-size: 15px;
+      font-weight: 650;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 28px minmax(110px, 180px) 40px 58px 1fr 52px;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .rank { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+    .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .abs, .late {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      font-weight: 650;
+    }
+    .abs { color: var(--success); }
+    .late { color: var(--chart-3); font-size: 11px; }
+    .track {
+      height: 14px;
+      background: var(--secondary);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--chart-1), var(--chart-2));
+      border-radius: 999px;
+    }
+    .metric { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--chart-1); }
+    .note {
+      font-size: 12px;
+      color: var(--muted-foreground);
+      margin-top: 8px;
+    }
+    .hdr {
+      display: grid;
+      grid-template-columns: 28px minmax(110px, 180px) 40px 58px 1fr 52px;
+      gap: 8px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted-foreground);
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+    .hdr span:nth-child(3),
+    .hdr span:nth-child(4),
+    .hdr span:nth-child(6) { text-align: right; }
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted-foreground); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .badge {
+      display: inline-block;
+      background: var(--success-surface, color-mix(in srgb, var(--success) 18%, transparent));
+      color: var(--success);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.warn {
+      background: var(--warning-surface, color-mix(in srgb, var(--warning) 18%, transparent));
+      color: var(--warning);
+    }
+    .winner {
+      background: color-mix(in srgb, var(--success) 10%, transparent);
+    }
+  </style>
+</head>
+<body>
+  <h1>Most present (then least absent) — 2026</h1>
+  <p class="sub">
+    <strong>Active employees only</strong>. Ranked by <strong>present-like days ↓</strong> first,
+    then <strong>absent days ↑</strong>, then late minutes ↑ — so high-present staff stay on top even with some absences,
+    and short-tenure zero-absence rows do not outrank them.
+    Present-like = present / late / undertime / halfday. Absent = DAS status absent.
+    Coverage: <strong>2026-06-16 → 2026-12-15</strong>.
+    Excluded inactive: <strong>37</strong>.
+  </p>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Active emps</div><div class="value">153</div></div>
+    <div class="stat"><div class="label">Zero absences</div><div class="value">40</div></div>
+    <div class="stat"><div class="label">Best present*</div><div class="value">103</div></div>
+    <div class="stat"><div class="label">Excluded</div><div class="value">37</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Top 20 (bar = present-like days)</h2>
+    <div class="hdr">
+      <span>#</span><span>Name</span><span>Abs</span><span>Late m</span><span>Present days</span><span>Present</span>
+    </div>
+    <div class="row">
+      <div class="rank">1</div>
+      <div class="name" title="Telebrico, Jessua Villarin">Telebrico, Jessua Villarin</div>
+      <div class="abs">1</div>
+      <div class="late">0</div>
+      <div class="track"><div class="fill" style="width:100%"></div></div>
+      <div class="metric">103</div>
+    </div>
+    <div class="row">
+      <div class="rank">2</div>
+      <div class="name" title="Daque, Marjun Lisondra">Daque, Marjun Lisondra</div>
+      <div class="abs">1</div>
+      <div class="late">90</div>
+      <div class="track"><div class="fill" style="width:100%"></div></div>
+      <div class="metric">103</div>
+    </div>
+    <div class="row">
+      <div class="rank">3</div>
+      <div class="name" title="Bernadez, Vernejel Contreras">Bernadez, Vernejel Contreras</div>
+      <div class="abs">2</div>
+      <div class="late">300</div>
+      <div class="track"><div class="fill" style="width:99%"></div></div>
+      <div class="metric">102</div>
+    </div>
+    <div class="row">
+      <div class="rank">4</div>
+      <div class="name" title="Conel, Cherwin Dela Peña">Conel, Cherwin Dela Peña</div>
+      <div class="abs">0</div>
+      <div class="late">0</div>
+      <div class="track"><div class="fill" style="width:98%"></div></div>
+      <div class="metric">101</div>
+    </div>
+    <div class="row">
+      <div class="rank">5</div>
+      <div class="name" title="Buca Jr., Teodoro Pojas">Buca Jr., Teodoro Pojas</div>
+      <div class="abs">0</div>
+      <div class="late">0</div>
+      <div class="track"><div class="fill" style="width:97%"></div></div>
+      <div class="metric">100</div>
+    </div>
+    <div class="row">
+      <div class="rank">6</div>
+      <div class="name" title="Danggoy, Aeron Maquilan">Danggoy, Aeron Maquilan</div>
+      <div class="abs">0</div>
+      <div class="late">0</div>
+      <div class="track"><div class="fill" style="width:97%"></div></div>
+      <div class="metric">100</div>
+    </div>
+    <div class="row">
+      <div class="rank">7</div>
+      <div class="name" title="Lagang, Donabel Gabañete">Lagang, Donabel Gabañete</div>
+      <div class="abs">0</div>
+      <div class="late">270</div>
+      <div class="track"><div class="fill" style="width:97%"></div></div>
+      <div class="metric">100</div>
+    </div>
+    <div class="row">
+      <div class="rank">8</div>
+      <div class="name" title="Mangolayon, Lynneth Bautista">Mangolayon, Lynneth Bautista</div>
+      <div class="abs">0</div>
+      <div class="late">1170</div>
+      <div class="track"><div class="fill" style="width:97%"></div></div>
+      <div class="metric">100</div>
+    </div>
+    <div class="row">
+      <div class="rank">9</div>
+      <div class="name" title="Tonzo, Vanessa Pacate">Tonzo, Vanessa Pacate</div>
+      <div class="abs">2</div>
+      <div class="late">120</div>
+      <div class="track"><div class="fill" style="width:97%"></div></div>
+      <div class="metric">100</div>
+    </div>
+    <div class="row">
+      <div class="rank">10</div>
+      <div class="name" title="Liquigan Jr., Rudolfo Tio">Liquigan Jr., Rudolfo Tio</div>
+      <div class="abs">0</div>
+      <div class="late">0</div>
+      <div class="track"><div class="fill" style="width:96%"></div></div>
+      <div class="metric">99</div>
+    </div>
+    <div class="row">
+      <div class="rank">11</div>
+      <div class="name" title="Enguito, Jhon Carl Mier">Enguito, Jhon Carl Mier</div>
+      <div class="abs">0</div>
+      <div class="late">90</div>
+      <div class="track"><div class="fill" style="width:96%"></div></div>
+      <div class="metric">99</div>
+    </div>
+    <div class="row">
+      <div class="rank">12</div>
+      <div class="name" title="DANGGOY, RODMARK MAQUILAN">DANGGOY, RODMARK MAQUILAN</div>
+      <div class="abs">0</div>
+      <div class="late">210</div>
+      <div class="track"><div class="fill" style="width:96%"></div></div>
+      <div class="metric">99</div>
+    </div>
+    <div class="row">
+      <div class="rank">13</div>
+      <div class="name" title="Caputulan, Mark Richard Nasibog">Caputulan, Mark Richard Nasibog</div>
+      <div class="abs">0</div>
+      <div class="late">360</div>
+      <div class="track"><div class="fill" style="width:96%"></div></div>
+      <div class="metric">99</div>
+    </div>
+    <div class="row">
+      <div class="rank">14</div>
+      <div class="name" title="Magsadia, John Laurence Sacramento">Magsadia, John Laurence Sacramento</div>
+      <div class="abs">0</div>
+      <div class="late">450</div>
+      <div class="track"><div class="fill" style="width:96%"></div></div>
+      <div class="metric">99</div>
+    </div>
+    <div class="row">
+      <div class="rank">15</div>
+      <div class="name" title="Estaca, Julius Rigor Rotoni">Estaca, Julius Rigor Rotoni</div>
+      <div class="abs">0</div>
+      <div class="late">1110</div>
+      <div class="track"><div class="fill" style="width:96%"></div></div>
+      <div class="metric">99</div>
+    </div>
+    <div class="row">
+      <div class="rank">16</div>
+      <div class="name" title="Robina, Mark">Robina, Mark</div>
+      <div class="abs">1</div>
+      <div class="late">0</div>
+      <div class="track"><div class="fill" style="width:96%"></div></div>
+      <div class="metric">99</div>
+    </div>
+    <div class="row">
+      <div class="rank">17</div>
+      <div class="name" title="Cuarteros, Wilfredo Bual">Cuarteros, Wilfredo Bual</div>
+      <div class="abs">1</div>
+      <div class="late">60</div>
+      <div class="track"><div class="fill" style="width:96%"></div></div>
+      <div class="metric">99</div>
+    </div>
+    <div class="row">
+      <div class="rank">18</div>
+      <div class="name" title="Palabrica, Queenie Ansit">Palabrica, Queenie Ansit</div>
+      <div class="abs">0</div>
+      <div class="late">60</div>
+      <div class="track"><div class="fill" style="width:95%"></div></div>
+      <div class="metric">98</div>
+    </div>
+    <div class="row">
+      <div class="rank">19</div>
+      <div class="name" title="Gonzaga, Eric Manuat">Gonzaga, Eric Manuat</div>
+      <div class="abs">0</div>
+      <div class="late">570</div>
+      <div class="track"><div class="fill" style="width:95%"></div></div>
+      <div class="metric">98</div>
+    </div>
+    <div class="row">
+      <div class="rank">20</div>
+      <div class="name" title="Minoza, Kurt Jerelle">Minoza, Kurt Jerelle</div>
+      <div class="abs">1</div>
+      <div class="late">30</div>
+      <div class="track"><div class="fill" style="width:95%"></div></div>
+      <div class="metric">98</div>
+    </div>
+    <p class="note">#1 = highest present-like days among active employees.</p>
+  </div>
+
+  <div class="panel">
+    <h2>All 153 active employees</h2>
+    <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Code</th>
+          <th>Name</th>
+          <th>Company</th>
+          <th class="num">Present*</th>
+          <th class="num">Absent days</th>
+          <th class="num">Attend %</th>
+          <th class="num">Late days</th>
+          <th class="num">Late minutes</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="winner">
+          <td>1</td>
+          <td>EMP-1718</td>
+          <td>Telebrico, Jessua Villarin</td>
+          <td>ACI</td>
+          <td class="num"><strong>103</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>2</td>
+          <td>EMP-1643</td>
+          <td>Daque, Marjun Lisondra</td>
+          <td>ACI</td>
+          <td class="num"><strong>103</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>3</td>
+          <td>EMP-1731</td>
+          <td>Bernadez, Vernejel Contreras</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>102</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.1%</td>
+          <td class="num">4</td>
+          <td class="num">300 <span style="color:var(--muted-foreground)">(5h)</span></td>
+        </tr>
+        <tr class="">
+          <td>4</td>
+          <td>EMP-1737</td>
+          <td>Conel, Cherwin Dela Peña</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>101</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>5</td>
+          <td>EMP-1732</td>
+          <td>Buca Jr., Teodoro Pojas</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>100</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>6</td>
+          <td>EMP-1739</td>
+          <td>Danggoy, Aeron Maquilan</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>100</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>7</td>
+          <td>EMP-1709</td>
+          <td>Lagang, Donabel Gabañete</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>100</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">9</td>
+          <td class="num">270 <span style="color:var(--muted-foreground)">(4h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>8</td>
+          <td>EMP-1696</td>
+          <td>Mangolayon, Lynneth Bautista</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>100</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">37</td>
+          <td class="num">1170 <span style="color:var(--muted-foreground)">(19h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>9</td>
+          <td>EMP-1723</td>
+          <td>Tonzo, Vanessa Pacate</td>
+          <td>ALI</td>
+          <td class="num"><strong>100</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">4</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+        <tr class="">
+          <td>10</td>
+          <td>EMP-1657</td>
+          <td>Liquigan Jr., Rudolfo Tio</td>
+          <td>ACI</td>
+          <td class="num"><strong>99</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>11</td>
+          <td>EMP-1809</td>
+          <td>Enguito, Jhon Carl Mier</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>99</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>12</td>
+          <td>EMP-001791</td>
+          <td>DANGGOY, RODMARK MAQUILAN</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>99</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">1</td>
+          <td class="num">210 <span style="color:var(--muted-foreground)">(3h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>13</td>
+          <td>EMP-1708</td>
+          <td>Caputulan, Mark Richard Nasibog</td>
+          <td>ACI</td>
+          <td class="num"><strong>99</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">10</td>
+          <td class="num">360 <span style="color:var(--muted-foreground)">(6h)</span></td>
+        </tr>
+        <tr class="">
+          <td>14</td>
+          <td>EMP-001807</td>
+          <td>Magsadia, John Laurence Sacramento</td>
+          <td>ACI</td>
+          <td class="num"><strong>99</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">9</td>
+          <td class="num">450 <span style="color:var(--muted-foreground)">(7h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>15</td>
+          <td>EMP-1649</td>
+          <td>Estaca, Julius Rigor Rotoni</td>
+          <td>ACI</td>
+          <td class="num"><strong>99</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">35</td>
+          <td class="num">1110 <span style="color:var(--muted-foreground)">(18h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>16</td>
+          <td>EMP-1671</td>
+          <td>Robina, Mark</td>
+          <td>ACI</td>
+          <td class="num"><strong>99</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>17</td>
+          <td>EMP-1641</td>
+          <td>Cuarteros, Wilfredo Bual</td>
+          <td>ACI</td>
+          <td class="num"><strong>99</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">1</td>
+          <td class="num">60 <span style="color:var(--muted-foreground)">(1h)</span></td>
+        </tr>
+        <tr class="">
+          <td>18</td>
+          <td>EMP-1666</td>
+          <td>Palabrica, Queenie Ansit</td>
+          <td>ACI</td>
+          <td class="num"><strong>98</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">2</td>
+          <td class="num">60 <span style="color:var(--muted-foreground)">(1h)</span></td>
+        </tr>
+        <tr class="">
+          <td>19</td>
+          <td>EMP-001829</td>
+          <td>Gonzaga, Eric Manuat</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>98</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">15</td>
+          <td class="num">570 <span style="color:var(--muted-foreground)">(9h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>20</td>
+          <td>EMP-001806</td>
+          <td>Minoza, Kurt Jerelle</td>
+          <td>ACI</td>
+          <td class="num"><strong>98</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>21</td>
+          <td>EMP-1722</td>
+          <td>Tadena, Jiemboy Lleno</td>
+          <td>ALI</td>
+          <td class="num"><strong>98</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">13</td>
+          <td class="num">390 <span style="color:var(--muted-foreground)">(6h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>22</td>
+          <td>EMP-1687</td>
+          <td>Satorre, Engelbert Masanegra</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>98</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">1</td>
+          <td class="num">60 <span style="color:var(--muted-foreground)">(1h)</span></td>
+        </tr>
+        <tr class="">
+          <td>23</td>
+          <td>EMP-1701</td>
+          <td>Salas, Jake Tong</td>
+          <td>AWIC</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>24</td>
+          <td>EMP-1789</td>
+          <td>Villegas Jr., Jonard Dela Torre</td>
+          <td>EAZZYGAS</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>25</td>
+          <td>EMP-1768</td>
+          <td>Obligado, Manny Fernandez</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>26</td>
+          <td>EMP-1779</td>
+          <td>Silva, John Erick Señeres</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>27</td>
+          <td>EMP-1690</td>
+          <td>Castro V., Salvador Isona</td>
+          <td>APMC</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">4</td>
+          <td class="num">210 <span style="color:var(--muted-foreground)">(3h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>28</td>
+          <td>EMP-1817</td>
+          <td>Aragon, Kristelle Phoeb Soleria</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>29</td>
+          <td>EMP-1740</td>
+          <td>Dango Jr., Romeo Delima</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">5</td>
+          <td class="num">150 <span style="color:var(--muted-foreground)">(2h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>30</td>
+          <td>EMP-1748</td>
+          <td>Eroy, Reygie Egasan</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">97.0%</td>
+          <td class="num">15</td>
+          <td class="num">570 <span style="color:var(--muted-foreground)">(9h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>31</td>
+          <td>EMP-1788</td>
+          <td>Peligrino, Philip Ponteres</td>
+          <td>EAZZYGAS</td>
+          <td class="num"><strong>97</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">96.0%</td>
+          <td class="num">22</td>
+          <td class="num">810 <span style="color:var(--muted-foreground)">(13h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>32</td>
+          <td>EMP-1651</td>
+          <td>Guerrero, Dianne Ross Plaza</td>
+          <td>ACI</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>33</td>
+          <td>EMP-1792</td>
+          <td>Abdullah, Arsani Alip</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>34</td>
+          <td>EMP-1689</td>
+          <td>Bertoso, Jemar Ceballos</td>
+          <td>APMC</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>35</td>
+          <td>EMP-1699</td>
+          <td>Derayal, Ritchelle Pacenio</td>
+          <td>AWIC</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">2</td>
+          <td class="num">60 <span style="color:var(--muted-foreground)">(1h)</span></td>
+        </tr>
+        <tr class="">
+          <td>36</td>
+          <td>EMP-1655</td>
+          <td>Libres, Noel Rapista</td>
+          <td>ACI</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">15</td>
+          <td class="num">450 <span style="color:var(--muted-foreground)">(7h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>37</td>
+          <td>EMP-1785</td>
+          <td>Villardo, Geneses Demerin</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>38</td>
+          <td>EMP-1773</td>
+          <td>Pontillo, Danilo Caballo</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">5</td>
+          <td class="num">210 <span style="color:var(--muted-foreground)">(3h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>39</td>
+          <td>EMP-1736</td>
+          <td>Castro, Adonis Saura</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">16</td>
+          <td class="num">660 <span style="color:var(--muted-foreground)">(11h)</span></td>
+        </tr>
+        <tr class="">
+          <td>40</td>
+          <td>EMP-1742</td>
+          <td>Delima, Francis Anthony Celebrado</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">24</td>
+          <td class="num">870 <span style="color:var(--muted-foreground)">(14h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>41</td>
+          <td>EMP-1757</td>
+          <td>Gonzaga, Mark Rellura</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">98.0%</td>
+          <td class="num">42</td>
+          <td class="num">2040 <span style="color:var(--muted-foreground)">(34h)</span></td>
+        </tr>
+        <tr class="">
+          <td>42</td>
+          <td>EMP-1786</td>
+          <td>Almacin Jr., Jose Villar</td>
+          <td>EAZZYGAS</td>
+          <td class="num"><strong>96</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">96.0%</td>
+          <td class="num">11</td>
+          <td class="num">420 <span style="color:var(--muted-foreground)">(7h)</span></td>
+        </tr>
+        <tr class="">
+          <td>43</td>
+          <td>EMP-001830</td>
+          <td>Bernabe, Neziah Dizon</td>
+          <td>ACI</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">2</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>44</td>
+          <td>EMP-001711</td>
+          <td>Caliag, Kimberly Pada</td>
+          <td>ACI</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>45</td>
+          <td>EMP-1733</td>
+          <td>Calipayan, Carmelo Ramos</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>46</td>
+          <td>EMP-1756</td>
+          <td>Gloria, Rolle Bert Sugala</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>47</td>
+          <td>EMP-1761</td>
+          <td>Luchavez Jr., Ruben Ordinario</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>48</td>
+          <td>EMP-1762</td>
+          <td>Magbanua, Reymund Geroche</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">5</td>
+          <td class="num">240 <span style="color:var(--muted-foreground)">(4h)</span></td>
+        </tr>
+        <tr class="">
+          <td>49</td>
+          <td>EMP-1685</td>
+          <td>Parilla, Jucel Villamor</td>
+          <td>AWIC</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">18</td>
+          <td class="num">540 <span style="color:var(--muted-foreground)">(9h)</span></td>
+        </tr>
+        <tr class="">
+          <td>50</td>
+          <td>EMP-1673</td>
+          <td>Siao, Roland Aragon</td>
+          <td>ACI</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">99.0%</td>
+          <td class="num">4</td>
+          <td class="num">630 <span style="color:var(--muted-foreground)">(10h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>51</td>
+          <td>EMP-1658</td>
+          <td>Magbanua, Edmund Narvaza</td>
+          <td>ACI</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>52</td>
+          <td>EMP-1778</td>
+          <td>Siason, Nouie Villanueva</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>53</td>
+          <td>EMP-1745</td>
+          <td>Devalque, Rica Mayol</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">1</td>
+          <td class="num">210 <span style="color:var(--muted-foreground)">(3h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>54</td>
+          <td>EMP-1670</td>
+          <td>Reyes, Rogeric Raza</td>
+          <td>ACI</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">58</td>
+          <td class="num">1920 <span style="color:var(--muted-foreground)">(32h)</span></td>
+        </tr>
+        <tr class="">
+          <td>55</td>
+          <td>EMP-1741</td>
+          <td>Dayagdal, Rostom Ingco</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>95</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.9%</td>
+          <td class="num">11</td>
+          <td class="num">420 <span style="color:var(--muted-foreground)">(7h)</span></td>
+        </tr>
+        <tr class="">
+          <td>56</td>
+          <td>EMP-001832</td>
+          <td>BUHISAN, JOEL LABESORES</td>
+          <td>ALI</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>57</td>
+          <td>EMP-1759</td>
+          <td>Judilla, Richmon Bicera</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>58</td>
+          <td>EMP-1664</td>
+          <td>Orcullo, Karen Ygay</td>
+          <td>AWIC</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">2</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+        <tr class="">
+          <td>59</td>
+          <td>EMP-1824</td>
+          <td>Tordecillas, Joshua Henares</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">4</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+        <tr class="">
+          <td>60</td>
+          <td>EMP-1691</td>
+          <td>Reyes, Maria Isabel Domingo</td>
+          <td>APMC</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">2</td>
+          <td class="num">210 <span style="color:var(--muted-foreground)">(3h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>61</td>
+          <td>EMP-1686</td>
+          <td>Patnongon, Jonathan Bulay</td>
+          <td>ALI</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">22</td>
+          <td class="num">840 <span style="color:var(--muted-foreground)">(14h)</span></td>
+        </tr>
+        <tr class="">
+          <td>62</td>
+          <td>EMP-1747</td>
+          <td>Equibal, Gerlo Bucay (dice)</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">4</td>
+          <td class="num">300 <span style="color:var(--muted-foreground)">(5h)</span></td>
+        </tr>
+        <tr class="">
+          <td>63</td>
+          <td>EMP-1725</td>
+          <td>Acaso, Mark Dennis Corcino</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">11</td>
+          <td class="num">420 <span style="color:var(--muted-foreground)">(7h)</span></td>
+        </tr>
+        <tr class="">
+          <td>64</td>
+          <td>EMP-1662</td>
+          <td>Namata, Alren Querequincia</td>
+          <td>ACI</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.9%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>65</td>
+          <td>EMP-1774</td>
+          <td>Rocacorba, Gilbert Agpaoa</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>94</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.9%</td>
+          <td class="num">2</td>
+          <td class="num">60 <span style="color:var(--muted-foreground)">(1h)</span></td>
+        </tr>
+        <tr class="">
+          <td>66</td>
+          <td>EMP-1728</td>
+          <td>Ausa, Rubenel Coronas</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>93</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>67</td>
+          <td>EMP-1659</td>
+          <td>Malaca, Maricar Joy Gosmo</td>
+          <td>APMC</td>
+          <td class="num"><strong>93</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">12</td>
+          <td class="num">360 <span style="color:var(--muted-foreground)">(6h)</span></td>
+        </tr>
+        <tr class="">
+          <td>68</td>
+          <td>EMP-1838</td>
+          <td>Apusaga, Ian Calabio</td>
+          <td>AWIC</td>
+          <td class="num"><strong>93</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">11</td>
+          <td class="num">330 <span style="color:var(--muted-foreground)">(5h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>69</td>
+          <td>EMP-1702</td>
+          <td>Zaspa, Ronald Meranez</td>
+          <td>MCHISI</td>
+          <td class="num"><strong>93</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">17</td>
+          <td class="num">960 <span style="color:var(--muted-foreground)">(16h)</span></td>
+        </tr>
+        <tr class="">
+          <td>70</td>
+          <td>EMP-1738</td>
+          <td>Custodio, Rodolfo Vicente</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>71</td>
+          <td>EMP-1714</td>
+          <td>Gador, Joanne Agarao</td>
+          <td>ACI</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.9%</td>
+          <td class="num">15</td>
+          <td class="num">630 <span style="color:var(--muted-foreground)">(10h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>72</td>
+          <td>EMP-1764</td>
+          <td>Malangis, Noel Roda</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.8%</td>
+          <td class="num">4</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+        <tr class="">
+          <td>73</td>
+          <td>EMP-1780</td>
+          <td>Sixto Ii, Sandy Rodriguez</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.8%</td>
+          <td class="num">22</td>
+          <td class="num">750 <span style="color:var(--muted-foreground)">(12h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>74</td>
+          <td>EMP-1700</td>
+          <td>Evalaroza, Miraluna O.</td>
+          <td>AWIC</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.8%</td>
+          <td class="num">22</td>
+          <td class="num">780 <span style="color:var(--muted-foreground)">(13h)</span></td>
+        </tr>
+        <tr class="">
+          <td>75</td>
+          <td>EMP-1721</td>
+          <td>Simbajon, Chris Cambalon</td>
+          <td>ALI</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.8%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>76</td>
+          <td>EMP-1772</td>
+          <td>Pruevas Jr, Alejandro Salgado</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.8%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>77</td>
+          <td>EMP-1793</td>
+          <td>Kadusale, Eljhon Ibarra</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.8%</td>
+          <td class="num">2</td>
+          <td class="num">60 <span style="color:var(--muted-foreground)">(1h)</span></td>
+        </tr>
+        <tr class="">
+          <td>78</td>
+          <td>EMP-1727</td>
+          <td>Alegre, Mark John Carbellido</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>92</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.8%</td>
+          <td class="num">5</td>
+          <td class="num">180 <span style="color:var(--muted-foreground)">(3h)</span></td>
+        </tr>
+        <tr class="">
+          <td>79</td>
+          <td>EMP-1730</td>
+          <td>Bernadez, Edgar Bontog</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>91</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>80</td>
+          <td>EMP-1656</td>
+          <td>Lelis, Riezel Cua</td>
+          <td>ACI</td>
+          <td class="num"><strong>91</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">14</td>
+          <td class="num">1050 <span style="color:var(--muted-foreground)">(17h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>81</td>
+          <td>EMP-1750</td>
+          <td>Flores, Brylle Flores</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>91</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">2</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+        <tr class="">
+          <td>82</td>
+          <td>EMP-1672</td>
+          <td>Saro, Roque Biron</td>
+          <td>ACI</td>
+          <td class="num"><strong>91</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">0</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+        <tr class="">
+          <td>83</td>
+          <td>EMP-1679</td>
+          <td>Valencia, Zeta Love Talatagod</td>
+          <td>ACI</td>
+          <td class="num"><strong>91</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.8%</td>
+          <td class="num">7</td>
+          <td class="num">240 <span style="color:var(--muted-foreground)">(4h)</span></td>
+        </tr>
+        <tr class="">
+          <td>84</td>
+          <td>EMP-1661</td>
+          <td>Matuod, Meinard Estela</td>
+          <td>ACI</td>
+          <td class="num"><strong>91</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.8%</td>
+          <td class="num">9</td>
+          <td class="num">450 <span style="color:var(--muted-foreground)">(7h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>85</td>
+          <td>EMP-1755</td>
+          <td>Gelvero, Freynz Hope Gatalino</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>91</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.8%</td>
+          <td class="num">20</td>
+          <td class="num">1350 <span style="color:var(--muted-foreground)">(22h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>86</td>
+          <td>EMP-1766</td>
+          <td>Mesaya Jr, Nolly Alvarez</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>90</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">12</td>
+          <td class="num">450 <span style="color:var(--muted-foreground)">(7h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>87</td>
+          <td>EMP-1746</td>
+          <td>Dominguez, Kenneth Lacorte</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>90</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">20</td>
+          <td class="num">1260 <span style="color:var(--muted-foreground)">(21h)</span></td>
+        </tr>
+        <tr class="">
+          <td>88</td>
+          <td>EMP-1833</td>
+          <td>Talino, Amik Bandila</td>
+          <td>ACI</td>
+          <td class="num"><strong>90</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.8%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>89</td>
+          <td>EMP-1705</td>
+          <td>Solis, Jeslie Pagay</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>90</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.8%</td>
+          <td class="num">5</td>
+          <td class="num">180 <span style="color:var(--muted-foreground)">(3h)</span></td>
+        </tr>
+        <tr class="">
+          <td>90</td>
+          <td>EMP-1752</td>
+          <td>Fullon, Reydan Buhian</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>90</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.7%</td>
+          <td class="num">35</td>
+          <td class="num">3030 <span style="color:var(--muted-foreground)">(50h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>91</td>
+          <td>EMP-1821</td>
+          <td>Chica, Agot Elefan</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">6</td>
+          <td class="num">210 <span style="color:var(--muted-foreground)">(3h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>92</td>
+          <td>EMP-1775</td>
+          <td>Rodriguez, Kenneth Bautista</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">8</td>
+          <td class="num">540 <span style="color:var(--muted-foreground)">(9h)</span></td>
+        </tr>
+        <tr class="">
+          <td>93</td>
+          <td>EMP-1760</td>
+          <td>Latido, Quephin G</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>94</td>
+          <td>EMP-1803</td>
+          <td>Betulan Jr., Gabriel Adlao</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">2</td>
+          <td class="num">60 <span style="color:var(--muted-foreground)">(1h)</span></td>
+        </tr>
+        <tr class="">
+          <td>95</td>
+          <td>EMP-1720</td>
+          <td>Lotilla, Ellen Joy Ayroso</td>
+          <td>ALI</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">6</td>
+          <td class="num">780 <span style="color:var(--muted-foreground)">(13h)</span></td>
+        </tr>
+        <tr class="">
+          <td>96</td>
+          <td>EMP-1654</td>
+          <td>Labiano, Mayumi Paulino</td>
+          <td>ACI</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">34</td>
+          <td class="num">1530 <span style="color:var(--muted-foreground)">(25h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>97</td>
+          <td>EMP-1645</td>
+          <td>Dela Rama, Marco Oliver Valmoria</td>
+          <td>ACI</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">73</td>
+          <td class="num">2220 <span style="color:var(--muted-foreground)">(37h)</span></td>
+        </tr>
+        <tr class="">
+          <td>98</td>
+          <td>EMP-1653</td>
+          <td>Kumaca, Edsrael Dimaagos</td>
+          <td>ACI</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">96.7%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>99</td>
+          <td>EMP-1734</td>
+          <td>Cainong, Carl Justine Villaflor</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.7%</td>
+          <td class="num">10</td>
+          <td class="num">360 <span style="color:var(--muted-foreground)">(6h)</span></td>
+        </tr>
+        <tr class="">
+          <td>100</td>
+          <td>EMP-1639</td>
+          <td>Ballescas, Ryan Caballero</td>
+          <td>ACI</td>
+          <td class="num"><strong>89</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.7%</td>
+          <td class="num">20</td>
+          <td class="num">600 <span style="color:var(--muted-foreground)">(10h)</span></td>
+        </tr>
+        <tr class="">
+          <td>101</td>
+          <td>EMP-1769</td>
+          <td>Orot, Vicente Tingal</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>88</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>102</td>
+          <td>EMP-1717</td>
+          <td>Magracia, Girly Arizala</td>
+          <td>ACI</td>
+          <td class="num"><strong>88</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>103</td>
+          <td>EMP-1692</td>
+          <td>Moncada, Darwin Diamante</td>
+          <td>APMC</td>
+          <td class="num"><strong>88</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">28</td>
+          <td class="num">1110 <span style="color:var(--muted-foreground)">(18h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>104</td>
+          <td>EMP-1683</td>
+          <td>Lupas, Danny Rey Panganduyon</td>
+          <td>ALI</td>
+          <td class="num"><strong>88</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">26</td>
+          <td class="num">1200 <span style="color:var(--muted-foreground)">(20h)</span></td>
+        </tr>
+        <tr class="">
+          <td>105</td>
+          <td>EMP-1770</td>
+          <td>Petras, John Rich</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>88</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.7%</td>
+          <td class="num">2</td>
+          <td class="num">150 <span style="color:var(--muted-foreground)">(2h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>106</td>
+          <td>EMP-1729</td>
+          <td>Bayal, Renante Jr. Bantilan</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>88</strong></td>
+          <td class="num"><span class="badge warn">5</span></td>
+          <td class="num">94.6%</td>
+          <td class="num">5</td>
+          <td class="num">150 <span style="color:var(--muted-foreground)">(2h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>107</td>
+          <td>EMP-1688</td>
+          <td>Sembrano, Mark Jim Valenzuela</td>
+          <td>ALI</td>
+          <td class="num"><strong>87</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.9%</td>
+          <td class="num">36</td>
+          <td class="num">1140 <span style="color:var(--muted-foreground)">(19h)</span></td>
+        </tr>
+        <tr class="">
+          <td>108</td>
+          <td>EMP-1638</td>
+          <td>Barril, Michael John Baldivas</td>
+          <td>APMC</td>
+          <td class="num"><strong>87</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.8%</td>
+          <td class="num">36</td>
+          <td class="num">2220 <span style="color:var(--muted-foreground)">(37h)</span></td>
+        </tr>
+        <tr class="">
+          <td>109</td>
+          <td>EMP-1834</td>
+          <td>Laurente, Ivy  Grace Besueno</td>
+          <td>ALI</td>
+          <td class="num"><strong>86</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.6%</td>
+          <td class="num">27</td>
+          <td class="num">1290 <span style="color:var(--muted-foreground)">(21h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>110</td>
+          <td>EMP-1668</td>
+          <td>Quebral, Rolly Soronio</td>
+          <td>ACI</td>
+          <td class="num"><strong>86</strong></td>
+          <td class="num"><span class="badge warn">7</span></td>
+          <td class="num">92.5%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>111</td>
+          <td>EMP-1695</td>
+          <td>Lu, Roderick Ubalde</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>86</strong></td>
+          <td class="num"><span class="badge warn">15</span></td>
+          <td class="num">85.1%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>112</td>
+          <td>EMP-1784</td>
+          <td>Villaran, Diomedes Tutor</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>84</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">98.8%</td>
+          <td class="num">5</td>
+          <td class="num">150 <span style="color:var(--muted-foreground)">(2h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>113</td>
+          <td>EMP-1781</td>
+          <td>Sanita, Alberto Viñarta</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>82</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">95.3%</td>
+          <td class="num">21</td>
+          <td class="num">1500 <span style="color:var(--muted-foreground)">(25h)</span></td>
+        </tr>
+        <tr class="">
+          <td>114</td>
+          <td>EMP-1724</td>
+          <td>Abelarde, Aaron Gomez</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>82</strong></td>
+          <td class="num"><span class="badge warn">6</span></td>
+          <td class="num">93.2%</td>
+          <td class="num">9</td>
+          <td class="num">270 <span style="color:var(--muted-foreground)">(4h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>115</td>
+          <td>EMP-001706</td>
+          <td>galapin, michael madarang</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>82</strong></td>
+          <td class="num"><span class="badge warn">7</span></td>
+          <td class="num">92.1%</td>
+          <td class="num">53</td>
+          <td class="num">2400 <span style="color:var(--muted-foreground)">(40h)</span></td>
+        </tr>
+        <tr class="">
+          <td>116</td>
+          <td>EMP-001840</td>
+          <td>Galon, Brilian Calante</td>
+          <td>ACI</td>
+          <td class="num"><strong>82</strong></td>
+          <td class="num"><span class="badge warn">15</span></td>
+          <td class="num">84.5%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>117</td>
+          <td>EMP-1812</td>
+          <td>Alvaira Jr., Allan Bracero</td>
+          <td>ALI</td>
+          <td class="num"><strong>81</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.6%</td>
+          <td class="num">34</td>
+          <td class="num">1380 <span style="color:var(--muted-foreground)">(23h)</span></td>
+        </tr>
+        <tr class="">
+          <td>118</td>
+          <td>EMP-1704</td>
+          <td>Silana, Ailyn Lorono</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>80</strong></td>
+          <td class="num"><span class="badge warn">10</span></td>
+          <td class="num">88.9%</td>
+          <td class="num">18</td>
+          <td class="num">540 <span style="color:var(--muted-foreground)">(9h)</span></td>
+        </tr>
+        <tr class="">
+          <td>119</td>
+          <td>EMP-1782</td>
+          <td>Tumbagahan, Reymund Bbrillantes</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>78</strong></td>
+          <td class="num"><span class="badge warn">2</span></td>
+          <td class="num">97.5%</td>
+          <td class="num">10</td>
+          <td class="num">480 <span style="color:var(--muted-foreground)">(8h)</span></td>
+        </tr>
+        <tr class="">
+          <td>120</td>
+          <td>EMP-1841</td>
+          <td>Carballo, Richelyn Bajinting</td>
+          <td>ALI</td>
+          <td class="num"><strong>77</strong></td>
+          <td class="num"><span class="badge warn">22</span></td>
+          <td class="num">77.8%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>121</td>
+          <td>EMP-001843</td>
+          <td>Mahusay, Lovely Jane</td>
+          <td>ACI</td>
+          <td class="num"><strong>75</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>122</td>
+          <td>EMP-1743</td>
+          <td>Dumaraog, John Edward Magbanua</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>74</strong></td>
+          <td class="num"><span class="badge warn">15</span></td>
+          <td class="num">83.1%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>123</td>
+          <td>EMP-1648</td>
+          <td>Edquila, Manilyn Arcala</td>
+          <td>ACI</td>
+          <td class="num"><strong>73</strong></td>
+          <td class="num"><span class="badge warn">12</span></td>
+          <td class="num">85.9%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>124</td>
+          <td>EMP-1642</td>
+          <td>Cuarteros, Edwina -</td>
+          <td>ACI</td>
+          <td class="num"><strong>72</strong></td>
+          <td class="num"><span class="badge warn">14</span></td>
+          <td class="num">83.7%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>125</td>
+          <td>EMP-1751</td>
+          <td>Frugialidad, Charles Beliran</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>72</strong></td>
+          <td class="num"><span class="badge warn">15</span></td>
+          <td class="num">82.8%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>126</td>
+          <td>EMP-1667</td>
+          <td>Pongaron, Franz Medilo</td>
+          <td>ACI</td>
+          <td class="num"><strong>71</strong></td>
+          <td class="num"><span class="badge warn">14</span></td>
+          <td class="num">83.5%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>127</td>
+          <td>EMP-1676</td>
+          <td>Uykimpang Iii, Manuel Go</td>
+          <td>ACI</td>
+          <td class="num"><strong>71</strong></td>
+          <td class="num"><span class="badge warn">14</span></td>
+          <td class="num">83.5%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>128</td>
+          <td>EMP-1677</td>
+          <td>Uykimpang, Juan Miguel Go</td>
+          <td>ACI</td>
+          <td class="num"><strong>71</strong></td>
+          <td class="num"><span class="badge warn">14</span></td>
+          <td class="num">83.5%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>129</td>
+          <td>EMP-1652</td>
+          <td>Hizon, Jessiechael Tresvalles</td>
+          <td>ACI</td>
+          <td class="num"><strong>70</strong></td>
+          <td class="num"><span class="badge warn">5</span></td>
+          <td class="num">93.3%</td>
+          <td class="num">22</td>
+          <td class="num">660 <span style="color:var(--muted-foreground)">(11h)</span></td>
+        </tr>
+        <tr class="">
+          <td>130</td>
+          <td>EMP-1726</td>
+          <td>Aguilar, Archie Pedroso</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>69</strong></td>
+          <td class="num"><span class="badge warn">4</span></td>
+          <td class="num">94.5%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>131</td>
+          <td>EMP-1845</td>
+          <td>Sanz, Rosalie Joy Molina</td>
+          <td>ACI</td>
+          <td class="num"><strong>68</strong></td>
+          <td class="num"><span class="badge warn">3</span></td>
+          <td class="num">95.8%</td>
+          <td class="num">6</td>
+          <td class="num">210 <span style="color:var(--muted-foreground)">(3h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>132</td>
+          <td>EMP-001707</td>
+          <td>Geneblazo, Raniel Parcero</td>
+          <td>ALI</td>
+          <td class="num"><strong>63</strong></td>
+          <td class="num"><span class="badge warn">31</span></td>
+          <td class="num">67.0%</td>
+          <td class="num">6</td>
+          <td class="num">210 <span style="color:var(--muted-foreground)">(3h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>133</td>
+          <td>EMP-1842</td>
+          <td>Cortez, Rocelyn Gantilis</td>
+          <td>ACI</td>
+          <td class="num"><strong>62</strong></td>
+          <td class="num"><span class="badge warn">22</span></td>
+          <td class="num">73.8%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>134</td>
+          <td>EMP-001849</td>
+          <td>Hapson, Josephine Diez</td>
+          <td>ACI</td>
+          <td class="num"><strong>61</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">22</td>
+          <td class="num">750 <span style="color:var(--muted-foreground)">(12h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>135</td>
+          <td>EMP-1850</td>
+          <td>Cenita, Angel Mae Salas</td>
+          <td>APMC</td>
+          <td class="num"><strong>60</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">17</td>
+          <td class="num">690 <span style="color:var(--muted-foreground)">(11h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>136</td>
+          <td>EMP-001848</td>
+          <td>Uy, Krienn Ched Ordaneza</td>
+          <td>ACI</td>
+          <td class="num"><strong>59</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">8</td>
+          <td class="num">360 <span style="color:var(--muted-foreground)">(6h)</span></td>
+        </tr>
+        <tr class="">
+          <td>137</td>
+          <td>EMP-1851</td>
+          <td>Flores Jr., Eduardo C.</td>
+          <td>ACI</td>
+          <td class="num"><strong>48</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">3</td>
+          <td class="num">90 <span style="color:var(--muted-foreground)">(1h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>138</td>
+          <td>EMP-08888</td>
+          <td>Fatima, Artillero,</td>
+          <td>ACI</td>
+          <td class="num"><strong>40</strong></td>
+          <td class="num"><span class="badge warn">19</span></td>
+          <td class="num">67.8%</td>
+          <td class="num">2</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+        <tr class="">
+          <td>139</td>
+          <td>EMP-1852</td>
+          <td>Rodriguez, Sherryl Colendres</td>
+          <td>AWIC</td>
+          <td class="num"><strong>30</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">18</td>
+          <td class="num">2220 <span style="color:var(--muted-foreground)">(37h)</span></td>
+        </tr>
+        <tr class="">
+          <td>140</td>
+          <td>EMP-1853</td>
+          <td>Pastrana, Nelleane Tristenne Butiong</td>
+          <td>APMC</td>
+          <td class="num"><strong>27</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">6</td>
+          <td class="num">510 <span style="color:var(--muted-foreground)">(8h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>141</td>
+          <td>EMP-1644</td>
+          <td>Dela Cruz, Federica Cancio</td>
+          <td>ACI</td>
+          <td class="num"><strong>25</strong></td>
+          <td class="num"><span class="badge warn">29</span></td>
+          <td class="num">46.3%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>142</td>
+          <td>EMP-1678</td>
+          <td>Uykimpang, Kimberly Philana Hao</td>
+          <td>ACI</td>
+          <td class="num"><strong>25</strong></td>
+          <td class="num"><span class="badge warn">29</span></td>
+          <td class="num">46.3%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>143</td>
+          <td>EMP-001844</td>
+          <td>Telebrico, Margie CARA-AT</td>
+          <td>ACI</td>
+          <td class="num"><strong>24</strong></td>
+          <td class="num"><span class="badge warn">1</span></td>
+          <td class="num">96.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>144</td>
+          <td>EMP-1856</td>
+          <td>Pabilando, Jhowel Rhey Balad-on</td>
+          <td>MCHISI LPG</td>
+          <td class="num"><strong>12</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">4</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+        <tr class="">
+          <td>145</td>
+          <td>EMP-001855</td>
+          <td>Zabala, Febe-An Sulia</td>
+          <td>ACI</td>
+          <td class="num"><strong>11</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>146</td>
+          <td>EMP-001854</td>
+          <td>Montero, Leah  Mae Banzuelo</td>
+          <td>ACI</td>
+          <td class="num"><strong>11</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>147</td>
+          <td>EMP-001858</td>
+          <td>Seron, Julliana Angel A</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>10</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>148</td>
+          <td>EMP-1859</td>
+          <td>Colegio, Jessa Mae Salandron</td>
+          <td>MCHISI FAMES</td>
+          <td class="num"><strong>9</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>149</td>
+          <td>EMP-001860</td>
+          <td>Doncillo, Edlyn Jade Cal</td>
+          <td>ACI</td>
+          <td class="num"><strong>7</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>150</td>
+          <td>EMP-1861</td>
+          <td>Arcadio, Arlyn Pacaonsis</td>
+          <td>ACI</td>
+          <td class="num"><strong>6</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">1</td>
+          <td class="num">30 <span style="color:var(--muted-foreground)">(30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>151</td>
+          <td>EMP-001857</td>
+          <td>Dela Torre, Rubilyn C.</td>
+          <td>ALI</td>
+          <td class="num"><strong>5</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">0</td>
+          <td class="num">0 <span style="color:var(--muted-foreground)">(0)</span></td>
+        </tr>
+        <tr class="">
+          <td>152</td>
+          <td>EMP-1862</td>
+          <td>Iglesias, Mayumi Acenas</td>
+          <td>ACI</td>
+          <td class="num"><strong>4</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">1</td>
+          <td class="num">150 <span style="color:var(--muted-foreground)">(2h 30m)</span></td>
+        </tr>
+        <tr class="">
+          <td>153</td>
+          <td>EMP-1863</td>
+          <td>Trocio, Roselle Mae Chatto</td>
+          <td>ACI</td>
+          <td class="num"><strong>1</strong></td>
+          <td class="num"><span class="badge">0</span></td>
+          <td class="num">100.0%</td>
+          <td class="num">1</td>
+          <td class="num">120 <span style="color:var(--muted-foreground)">(2h)</span></td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</body>
+</html>

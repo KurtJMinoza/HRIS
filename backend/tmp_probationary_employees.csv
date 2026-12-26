@@ -1,0 +1,42 @@
+employee_code,name,employment_status,company,branch,department,hire_date,status_effective_date,is_active,email
+EMP-1861,"Arcadio, Arlyn Pacaonsis",probationary,ACI,BAJADA,"ACCOUNT AND FINANCE",2026-12-09,2026-12-09,yes,
+EMP-001830,"Bernabe, Neziah Dizon",probationary,ACI,BAJADA,,2026-07-27,2026-07-27,yes,neziahmorningstar@gmail.com
+EMP-001860,"Doncillo, Edlyn Jade Cal",probationary,ACI,BAJADA,"ACCOUNT AND FINANCE",2026-12-07,2026-12-07,yes,edjddc@gmail.com
+EMP-1851,"Flores Jr., Eduardo C.",consultant_probationary,ACI,BAJADA,,2026-10-16,2026-10-16,yes,eduardo.flores.jr@gmail.com
+EMP-001840,"Galon, Brilian Calante",probationary,ACI,BAJADA,"CRECON - FERRY",2026-09-01,2026-09-01,yes,
+EMP-1754,"Garque, Bianca Marie Egalin",probationary,ACI,MANILA,"ACI MANILA DEPARTMENT",2026-02-16,2026-02-16,no,garquebiancamarie0195@gmail.com
+EMP-1847,"Halili, John Paul Laroco",probationary,ACI,BAJADA,,2026-09-23,2026-09-23,no,johnpaulhalili03@gmail.com
+EMP-001849,"Hapson, Josephine Diez",consultant_probationary,ACI,BAJADA,"ACCOUNT AND FINANCE",2026-09-30,2026-09-30,yes,jdhapson@gmail.com
+EMP-1862,"Iglesias, Mayumi Acenas",probationary,ACI,BAJADA,"ACCOUNT AND FINANCE",2026-11-12,2026-11-12,yes,
+EMP-001807,"Magsadia, John Laurence Sacramento",probationary,ACI,BAJADA,"IT DEPARTMENT",2026-06-27,2026-06-27,yes,jlsm.sacramento15@gmail.com
+EMP-001843,"Mahusay, Lovely Jane",probationary,ACI,BAJADA,"CORPORATE SERVICES - DEPT HEAD",2026-09-14,2026-09-14,yes,lovelyjanemahusay260@gmail.com
+EMP-001806,"Minoza, Kurt Jerelle",probationary,ACI,BAJADA,"IT DEPARTMENT",2026-06-27,2025-06-27,yes,minozakurtjerelle@gmail.com
+EMP-001854,"Montero, Leah  Mae Banzuelo",probationary,ACI,BAJADA,,2026-12-02,2026-12-02,yes,leibanzuelo@gmail.com
+EMP-1839,"Rustia, Chen Buntay",probationary,ACI,BAJADA,,2026-08-17,2026-08-17,no,rustiachen15@gmail.com
+EMP-1845,"Sanz, Rosalie Joy Molina",probationary,ACI,BAJADA,"ACCOUNT AND FINANCE",2026-09-21,2026-09-21,yes,jhoysanz@gmail.com
+EMP-001828,"Sialza, Shawn Allyson Oñez",probationary,ACI,BAJADA,"CORPORATE SERVICES - DEPT HEAD",2026-07-13,2026-07-13,no,allyshawn143@gmail.com
+EMP-001844,"Telebrico, Margie CARA-AT",consultant_probationary,ACI,MANILA,"ACI MANILA DEPARTMENT",2026-09-04,2026-09-04,yes,
+EMP-1863,"Trocio, Roselle Mae Chatto",probationary,ACI,BAJADA,,2026-12-15,2026-12-15,yes,roselleachatto@gmail.com
+EMP-001848,"Uy, Krienn Ched Ordaneza",probationary,ACI,BAJADA,"ACCOUNT AND FINANCE",2026-09-30,2026-09-30,yes,kiexahuy@gmail.com
+EMP-001855,"Zabala, Febe-An Sulia",probationary,ACI,BAJADA,"AUDIT DEPARTMENT",2026-12-02,2026-12-02,yes,febeanzabala5@gmail.com
+EMP-001832,"BUHISAN, JOEL LABESORES",probationary,ALI,BAJADA,"LENDING - BAJADA",2026-07-14,2026-07-14,yes,
+EMP-1841,"Carballo, Richelyn Bajinting",probationary,ALI,BAJADA,"LENDING - BAJADA",2026-09-11,2026-09-11,yes,carballorichelyn100@gmail.com
+EMP-001857,"Dela Torre, Rubilyn C.",probationary,ALI,BAJADA,"LENDING - BAJADA",2026-12-03,2026-12-03,yes,
+EMP-1846,"Hibrada, Angel Eve Navaja",probationary,ALI,BAJADA,"LENDING - BAJADA",2026-09-22,2026-09-22,no,angelevehibrada442@gmail.com
+EMP-1710,"Jomari Calledo Fiel",probationary,ALI,BAJADA,,2026-04-27,2026-04-27,no,jomfiel08@gmail.com
+EMP-1834,"Laurente, Ivy  Grace Besueno",probationary,ALI,LAGAO,"ALI - LAGAO DEPT",2026-08-04,2026-08-04,yes,
+EMP-001808,"SUMILE, joshua ARBIOL",probationary,ALI,BAJADA,"LENDING - BAJADA",2026-07-01,2026-07-01,no,jsumile@amalgatedlending.com
+EMP-1850,"Cenita, Angel Mae Salas",probationary,APMC,BAJADA,"LEASING DEPARTMENT",2026-09-25,2026-09-25,yes,angelcenita@gmail.com
+EMP-1796,"Jimenez, John Aeriel Cuadra",probationary,APMC,BAJADA,,2026-11-06,2026-11-06,no,
+EMP-1853,"Pastrana, Nelleane Tristenne Butiong",probationary,APMC,BAJADA,,2026-10-21,2026-10-21,yes,ntbpastrana@gmail.com
+EMP-1838,"Apusaga, Ian Calabio",probationary,AWIC,BAJADA,"AWIC - RODRIGUEZ",2026-08-17,2026-08-17,yes,ianapusaga41@gmail.com
+EMP-1852,"Rodriguez, Sherryl Colendres",consultant_probationary,AWIC,BAJADA,"AWIC - RODRIGUEZ",2026-10-21,2026-10-21,yes,sherodriguez8@gmail.com
+EMP-1803,"Betulan Jr., Gabriel Adlao",probationary,"MCHISI FAMES","BAJADA BRANCH","MCHISI FAMES BAJADA",2026-06-23,2026-06-23,yes,gabrielbetulanjr@gmail.com
+EMP-1694,"Gerodias, Maiden Christal Entrampas",probationary,"MCHISI FAMES","BAJADA BRANCH",,2026-03-05,2026-03-05,no,maidenchristalgerodias4@gmail.com
+EMP-001858,"Seron, Julliana Angel A",probationary,"MCHISI FAMES","MCHISI FAMES  MANGAGOY",,2026-12-03,2026-12-03,yes,jullianaseron8@gmail.com
+EMP-1821,"Chica, Agot Elefan",probationary,"MCHISI LPG",BAGO,"BAGO - MCHISI - NOUIE",2026-06-22,2026-06-22,yes,chicaagot@gmail.com
+EMP-1693,"Claudine Caupit Arcelo",probationary,"MCHISI LPG",BAJADA,,2026-02-02,2026-02-02,no,claudinearcelo.tjv@gmail.com
+EMP-1799,"Custodio, Febegene Alia",probationary,"MCHISI LPG",BAJADA,"RETAIL AND MARKETING - LPG",2026-06-15,2026-06-15,no,rosedawson468@gmail.com
+EMP-001829,"Gonzaga, Eric Manuat",probationary,"MCHISI LPG",KIDAPAWAN,,2026-07-14,2026-07-14,yes,gonzagaericm@gmail.com
+EMP-1824,"Tordecillas, Joshua Henares",probationary,"MCHISI LPG",BAGO,,2026-06-22,2026-06-22,yes,
+EMP-1783,"Unabia, Russel",probationary,"MCHISI LPG",BOULEVARD,,,,no,russelunabia071993@gmail.com

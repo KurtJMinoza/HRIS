@@ -81,9 +81,15 @@ Schedule::call(function () {
     CleanupExpiredPayslipBulkDownloadsJob::dispatchSync(7);
 })->dailyAt('02:30')->timezone(config('attendance.timezone', 'Asia/Manila'));
 
-// Daily HRIS database export → plain .sql file (see scripts/backup-hris.cjs)
+// HRIS database export → plain .sql file (see scripts/backup-hris.cjs), twice daily
 Schedule::command('backup:run')
-    ->dailyAt('03:00')
+    ->dailyAt('12:00')
+    ->timezone(config('attendance.timezone', 'Asia/Manila'))
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/backup.log'));
+
+Schedule::command('backup:run')
+    ->dailyAt('18:00')
     ->timezone(config('attendance.timezone', 'Asia/Manila'))
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/backup.log'));

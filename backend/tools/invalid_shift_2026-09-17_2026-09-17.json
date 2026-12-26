@@ -1,0 +1,27 @@
+{
+    "start": "2026-09-17",
+    "end": "2026-09-17",
+    "total_rows": 1,
+    "employee_count": 1,
+    "rows": [
+        {
+            "employee_id": 1758,
+            "employee_code": null,
+            "employee_name": "Jabana, Joseph Durana",
+            "company_name": "MCHISI LPG",
+            "branch_name": null,
+            "department_name": null,
+            "date": "2026-09-17",
+            "day_name": "Thursday",
+            "time_in": "07:45",
+            "time_out": "02:40",
+            "time_out_next_day": false,
+            "total_hours": 17.9,
+            "schedule_in": "08:00:00",
+            "schedule_out": "17:00:00",
+            "status": "invalid",
+            "presence_label": "Invalid Shift",
+            "presence_issue": "invalid_pair"
+        }
+    ]
+}
