@@ -638,9 +638,24 @@ export default function AdminSchedules() {
   const duplicateSchedule = async (s) => {
     setError(null)
     try {
-      const base = `${s.name} (copy)`
+      const existingNames = new Set(
+        schedules.map((row) => String(row.name || '').trim().toLowerCase()),
+      )
+      const stem = String(s.name || 'Schedule').trim() || 'Schedule'
+      let copyName = `${stem} Copy`
+      let suffix = 2
+      while (existingNames.has(copyName.toLowerCase())) {
+        copyName = `${stem} Copy ${suffix}`
+        suffix += 1
+      }
+      const nameError = validateSimpleLabel(copyName, 'Schedule name')
+      if (nameError) {
+        setError(nameError)
+        toast.error(nameError)
+        return
+      }
       const payload = {
-        name: base.length > 100 ? base.slice(0, 100) : base,
+        name: copyName.length > 100 ? copyName.slice(0, 100) : copyName,
         time_in: toHhMm(s.time_in) || s.time_in,
         break_start: s.break_start ? toHhMm(s.break_start) : null,
         break_end: s.break_end ? toHhMm(s.break_end) : null,

@@ -18,23 +18,34 @@ const node = resolveBinary('NODE_BIN', 'node', ['node']);
 const viteScript = path.join(frontendDir, 'node_modules', 'vite', 'bin', 'vite.js');
 
 const preferredPort = Number.parseInt(process.env.FRONTEND_DEV_PORT || '5173', 10);
-const portRangeEnd = Number.parseInt(process.env.FRONTEND_DEV_PORT_END || String(preferredPort + 10), 10);
+const allowPortFallback = process.env.FRONTEND_DEV_ALLOW_PORT_FALLBACK === '1';
+const portRangeEnd = Number.parseInt(
+  process.env.FRONTEND_DEV_PORT_END || String(preferredPort + (allowPortFallback ? 10 : 0)),
+  10,
+);
 
 function resolvePort() {
   freeListeningPort(preferredPort, { label: 'frontend-dev' });
-  for (let port = preferredPort; port <= portRangeEnd; port += 1) {
+  if (!isPortInUse(preferredPort)) {
+    return preferredPort;
+  }
+
+  const blocked = listListeningPids(preferredPort);
+  if (!allowPortFallback) {
+    console.error(
+      `[frontend-dev] Port ${preferredPort} is still in use${blocked.length ? ` (pid ${blocked.join(', ')})` : ''}.`,
+    );
+    console.error(
+      '[frontend-dev] Apache/Cloudflare expect this port (hris.agctek.co). Set FRONTEND_DEV_ALLOW_PORT_FALLBACK=1 only on local dev.',
+    );
+    return null;
+  }
+
+  for (let port = preferredPort + 1; port <= portRangeEnd; port += 1) {
     if (!isPortInUse(port)) {
-      if (port !== preferredPort) {
-        console.warn(
-          `[frontend-dev] Port ${preferredPort} is unavailable; using ${port} instead.`,
-        );
-        const blocked = listListeningPids(preferredPort);
-        if (blocked.length > 0) {
-          console.warn(
-            `[frontend-dev] Stop the blocking process(es) on ${preferredPort}: pid ${blocked.join(', ')}`,
-          );
-        }
-      }
+      console.warn(
+        `[frontend-dev] Port ${preferredPort} is unavailable; using ${port} instead.`,
+      );
       return port;
     }
   }

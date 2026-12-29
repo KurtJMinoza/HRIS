@@ -143,6 +143,7 @@ class PayrollAccountingVariableServiceTest extends TestCase
                 ['key' => 'daily:ot_pay', 'amount' => 250.5],
                 ['key' => 'holiday:2026-11-30:111:REGULAR_HOLIDAY_WORKED_PAY', 'component_code' => 'REGULAR_HOLIDAY_WORKED_PAY', 'amount' => 1200],
                 ['key' => 'holiday:2026-12-08:151:SPECIAL_HOLIDAY_WORKED_PAY', 'component_code' => 'SPECIAL_HOLIDAY_WORKED_PAY', 'amount' => 180],
+                ['key' => 'holiday:2026-12-25:151:RESTDAY_REGULAR_HOLIDAY_PAY', 'component_code' => 'RESTDAY_REGULAR_HOLIDAY_PAY', 'amount' => 894.4],
             ],
         ]]]);
 
@@ -150,6 +151,7 @@ class PayrollAccountingVariableServiceTest extends TestCase
         $this->assertSame(780.0, $service->resolveVariableValue($payslip, 'line.rest_day_pay_total'));
         $this->assertSame(250.5, $service->resolveVariableValue($payslip, 'line.overtime_pay'));
         $this->assertSame(1200.0, $service->resolveVariableValue($payslip, 'line.regular_holiday_worked'));
+        $this->assertSame(894.4, $service->resolveVariableValue($payslip, 'line.regular_holiday_rest_day_worked'));
         $this->assertSame(180.0, $service->resolveVariableValue($payslip, 'line.special_holiday_worked'));
         $this->assertFalse($service->variableExists('metrics.overtime_pay'));
     }

@@ -25,6 +25,7 @@ class PayrollAccountingMappingSeeder extends Seeder
             'report.night_differential',
             'line.overtime_pay',
             'line.regular_holiday_worked',
+            'line.regular_holiday_rest_day_worked',
             'line.rest_day_pay_total',
             'line.special_holiday_worked',
         ],

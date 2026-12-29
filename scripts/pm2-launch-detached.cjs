@@ -8,12 +8,13 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const worker = path.join(__dirname, 'pm2-detached-worker.cjs');
+const { frontendDevPort } = require('./dev-ports.cjs').resolveDevPorts();
 
 function waitForVite(timeoutMs) {
   const started = Date.now();
   return new Promise((resolve) => {
     const attempt = () => {
-      const req = http.get('http://127.0.0.1:5173/', (res) => {
+      const req = http.get(`http://127.0.0.1:${frontendDevPort}/`, (res) => {
         res.resume();
         resolve(res.statusCode || 0);
       });
@@ -58,9 +59,9 @@ if (created.status) {
 
 waitForVite(150000).then((status) => {
   if (!status) {
-    console.error('[pm2-launch] Vite did not answer on http://127.0.0.1:5173. See .pm2/detached-start.log');
+    console.error(`[pm2-launch] Vite did not answer on http://127.0.0.1:${frontendDevPort}/. See .pm2/detached-start.log`);
     process.exit(1);
   }
-  console.log(`[pm2-launch] http://127.0.0.1:5173 responded ${status}`);
+  console.log(`[pm2-launch] http://127.0.0.1:${frontendDevPort} responded ${status}`);
   process.exit(0);
 });

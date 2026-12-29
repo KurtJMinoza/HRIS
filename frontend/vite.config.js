@@ -167,7 +167,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: Number(env.FRONTEND_DEV_PORT || 5100),
-      host: true,
+      // Public dev (hris.agctek.co): listen on loopback only; Apache proxies locally.
+      host: stablePublicDev ? '127.0.0.1' : true,
       strictPort: true,
       // Cloudflare → Apache → Vite: HMR + "optimized deps changed" full reload breaks 2nd refresh.
       hmr: stablePublicDev ? false : undefined,

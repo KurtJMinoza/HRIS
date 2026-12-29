@@ -246,7 +246,7 @@ class ScheduleController extends Controller
             $request->merge($toMerge);
         }
 
-        $validated = $request->validate($this->validationRules());
+        $validated = $request->validate($this->validationRules(), $this->validationMessages());
         $this->validateFlexibleDays($validated);
 
         $schedule = WorkingSchedule::create($this->buildScheduleData($validated));
@@ -285,7 +285,7 @@ class ScheduleController extends Controller
             $request->merge($toMerge);
         }
 
-        $validated = $request->validate($this->validationRules(true));
+        $validated = $request->validate($this->validationRules(true), $this->validationMessages());
         $this->validateFlexibleDays($validated, true);
 
         $schedule->fill($this->buildScheduleData($validated, true));
@@ -708,6 +708,16 @@ class ScheduleController extends Controller
             'days.*.options.*.matching_start_tolerance_minutes' => ['nullable', 'integer', 'min:0', 'max:720'],
             'days.*.options.*.matching_end_tolerance_minutes' => ['nullable', 'integer', 'min:0', 'max:720'],
             'days.*.options.*.sequence' => ['nullable', 'integer', 'min:1', 'max:50'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function validationMessages(): array
+    {
+        return [
+            'name.regex' => 'Schedule name may only contain letters, numbers, spaces, hyphens, and apostrophes.',
         ];
     }
 
